@@ -1,0 +1,110 @@
+{
+  "dataset_path": "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\data\\diabetes_dataset.csv",
+  "mlp_model_source": "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\models\\mlp_calibrated.joblib",
+  "evaluation_mode": "Tuned optimal threshold (5-fold OOF CV on train split)",
+  "features": [
+    "Pregnancies",
+    "Glucose",
+    "BloodPressure",
+    "SkinThickness",
+    "Insulin",
+    "BMI",
+    "DiabetesPedigreeFunction",
+    "Age"
+  ],
+  "split": {
+    "test_size": 0.2,
+    "random_state": 42,
+    "stratified": true,
+    "n_train": 614,
+    "n_test": 154,
+    "test_positive_count": 54,
+    "test_negative_count": 100
+  },
+  "outliers_converted_to_nan": {
+    "Pregnancies": 0,
+    "Glucose": 5,
+    "BloodPressure": 35,
+    "SkinThickness": 227,
+    "Insulin": 374,
+    "BMI": 11,
+    "DiabetesPedigreeFunction": 0,
+    "Age": 0
+  },
+  "models": {
+    "MLP Calibrated": {
+      "optimal_threshold": 0.33,
+      "roc_auc": 0.816111,
+      "f1_score": 0.691176,
+      "recall": 0.87037,
+      "precision": 0.573171,
+      "brier_score": 0.169394,
+      "default_threshold_0_5": {
+        "roc_auc": 0.816111,
+        "f1_score": 0.590476,
+        "recall": 0.574074,
+        "precision": 0.607843,
+        "brier_score": 0.169394
+      }
+    },
+    "RandomForestClassifier": {
+      "optimal_threshold": 0.44,
+      "roc_auc": 0.818056,
+      "f1_score": 0.642857,
+      "recall": 0.666667,
+      "precision": 0.62069,
+      "brier_score": 0.163164,
+      "default_threshold_0_5": {
+        "roc_auc": 0.818056,
+        "f1_score": 0.666667,
+        "recall": 0.62963,
+        "precision": 0.708333,
+        "brier_score": 0.163164
+      }
+    },
+    "LogisticRegression": {
+      "optimal_threshold": 0.41,
+      "roc_auc": 0.812963,
+      "f1_score": 0.592593,
+      "recall": 0.592593,
+      "precision": 0.592593,
+      "brier_score": 0.17542,
+      "default_threshold_0_5": {
+        "roc_auc": 0.812963,
+        "f1_score": 0.545455,
+        "recall": 0.5,
+        "precision": 0.6,
+        "brier_score": 0.17542
+      }
+    }
+  },
+  "comparison_table": [
+    {
+      "model": "MLP Calibrated",
+      "optimal_threshold": 0.33,
+      "roc_auc": 0.816111,
+      "f1_score": 0.691176,
+      "recall": 0.87037,
+      "precision": 0.573171,
+      "brier_score": 0.169394
+    },
+    {
+      "model": "RandomForestClassifier",
+      "optimal_threshold": 0.44,
+      "roc_auc": 0.818056,
+      "f1_score": 0.642857,
+      "recall": 0.666667,
+      "precision": 0.62069,
+      "brier_score": 0.163164
+    },
+    {
+      "model": "LogisticRegression",
+      "optimal_threshold": 0.41,
+      "roc_auc": 0.812963,
+      "f1_score": 0.592593,
+      "recall": 0.592593,
+      "precision": 0.592593,
+      "brier_score": 0.17542
+    }
+  ]
+}

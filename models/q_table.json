@@ -1,0 +1,115 @@
+{
+  "algorithm": "Tabular Q-Learning (Simulated Follow-Up Policy)",
+  "episodes_trained": 2000,
+  "alpha": 0.15,
+  "gamma": 0.9,
+  "states": [
+    "LOW|GOOD",
+    "LOW|AVERAGE",
+    "LOW|POOR",
+    "MODERATE|GOOD",
+    "MODERATE|AVERAGE",
+    "MODERATE|POOR",
+    "HIGH|GOOD",
+    "HIGH|AVERAGE",
+    "HIGH|POOR"
+  ],
+  "actions": {
+    "ROUTINE_EDUCATION_3M": {
+      "label": "Nhắc tái khám định kỳ 3–6 tháng + giáo dục phòng ngừa",
+      "description": "Gửi nhắc lịch kiểm tra đường huyết/HbA1c mỗi 3–6 tháng cùng tài liệu dinh dưỡng và vận động duy trì lối sống lành mạnh."
+    },
+    "LIFESTYLE_COACHING_1M": {
+      "label": "Nhắc tái khám sau 1 tháng + hướng dẫn dinh dưỡng & vận động 150 phút/tuần",
+      "description": "Đặt lịch nhắc sau 4 tuần kèm mục tiêu thực tế giảm 5–7% cân nặng (nếu thừa cân) và duy trì vận động thể lực tối thiểu 150 phút/tuần."
+    },
+    "BIWEEKLY_CHECKIN_GLUCOSE": {
+      "label": "Nhắc tự theo dõi đường huyết & huyết áp 2 tuần/lần",
+      "description": "Nhắc người dùng ghi nhận nhật ký đường huyết, cân nặng và huyết áp mỗi 2 tuần để chuẩn bị dữ liệu đầy đủ cho lần tái khám kế tiếp."
+    },
+    "WEEKLY_ADHERENCE_NUDGE": {
+      "label": "Nhắc tuân thủ hàng tuần + giáo dục tự quản lý DSMES từng bước",
+      "description": "Gửi nhắc nhở nhẹ hàng tuần kết hợp bài học ngắn về tự quản lý bệnh (DSMES) nhằm khắc phục rào cản quên lịch và cải thiện mức độ tuân thủ."
+    },
+    "PRIORITY_SPECIALIST_REMINDER": {
+      "label": "Nhắc ưu tiên đặt lịch khám chuyên khoa Nội tiết trong 7 ngày",
+      "description": "Phát nhắc lịch mức ưu tiên yêu cầu đặt hẹn khám bác sĩ chuyên khoa trong 7 ngày tới cùng hướng dẫn nhận biết sớm dấu hiệu cảnh báo đường huyết tăng cao."
+    }
+  },
+  "q_table": {
+    "LOW|GOOD": {
+      "ROUTINE_EDUCATION_3M": 94.6382,
+      "LIFESTYLE_COACHING_1M": 91.2233,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 88.5763,
+      "WEEKLY_ADHERENCE_NUDGE": 86.3171,
+      "PRIORITY_SPECIALIST_REMINDER": 82.4188
+    },
+    "LOW|AVERAGE": {
+      "ROUTINE_EDUCATION_3M": 87.6824,
+      "LIFESTYLE_COACHING_1M": 90.1805,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 88.6466,
+      "WEEKLY_ADHERENCE_NUDGE": 87.7833,
+      "PRIORITY_SPECIALIST_REMINDER": 81.3445
+    },
+    "LOW|POOR": {
+      "ROUTINE_EDUCATION_3M": 80.7505,
+      "LIFESTYLE_COACHING_1M": 83.8396,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 82.9781,
+      "WEEKLY_ADHERENCE_NUDGE": 89.787,
+      "PRIORITY_SPECIALIST_REMINDER": 78.7666
+    },
+    "MODERATE|GOOD": {
+      "ROUTINE_EDUCATION_3M": 89.2302,
+      "LIFESTYLE_COACHING_1M": 94.7137,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 93.05,
+      "WEEKLY_ADHERENCE_NUDGE": 90.2559,
+      "PRIORITY_SPECIALIST_REMINDER": 88.9135
+    },
+    "MODERATE|AVERAGE": {
+      "ROUTINE_EDUCATION_3M": 87.3624,
+      "LIFESTYLE_COACHING_1M": 92.2105,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 94.9096,
+      "WEEKLY_ADHERENCE_NUDGE": 93.0645,
+      "PRIORITY_SPECIALIST_REMINDER": 90.3391
+    },
+    "MODERATE|POOR": {
+      "ROUTINE_EDUCATION_3M": 81.7775,
+      "LIFESTYLE_COACHING_1M": 88.1214,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 91.8006,
+      "WEEKLY_ADHERENCE_NUDGE": 95.6785,
+      "PRIORITY_SPECIALIST_REMINDER": 88.9329
+    },
+    "HIGH|GOOD": {
+      "ROUTINE_EDUCATION_3M": 82.7022,
+      "LIFESTYLE_COACHING_1M": 90.9312,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 94.9848,
+      "WEEKLY_ADHERENCE_NUDGE": 93.5104,
+      "PRIORITY_SPECIALIST_REMINDER": 96.4642
+    },
+    "HIGH|AVERAGE": {
+      "ROUTINE_EDUCATION_3M": 81.6015,
+      "LIFESTYLE_COACHING_1M": 90.809,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 94.898,
+      "WEEKLY_ADHERENCE_NUDGE": 95.2166,
+      "PRIORITY_SPECIALIST_REMINDER": 97.6275
+    },
+    "HIGH|POOR": {
+      "ROUTINE_EDUCATION_3M": 76.5744,
+      "LIFESTYLE_COACHING_1M": 81.1463,
+      "BIWEEKLY_CHECKIN_GLUCOSE": 91.9087,
+      "WEEKLY_ADHERENCE_NUDGE": 95.6531,
+      "PRIORITY_SPECIALIST_REMINDER": 100.9448
+    }
+  },
+  "learned_policy": {
+    "LOW|GOOD": "ROUTINE_EDUCATION_3M",
+    "LOW|AVERAGE": "LIFESTYLE_COACHING_1M",
+    "LOW|POOR": "WEEKLY_ADHERENCE_NUDGE",
+    "MODERATE|GOOD": "LIFESTYLE_COACHING_1M",
+    "MODERATE|AVERAGE": "BIWEEKLY_CHECKIN_GLUCOSE",
+    "MODERATE|POOR": "WEEKLY_ADHERENCE_NUDGE",
+    "HIGH|GOOD": "PRIORITY_SPECIALIST_REMINDER",
+    "HIGH|AVERAGE": "PRIORITY_SPECIALIST_REMINDER",
+    "HIGH|POOR": "PRIORITY_SPECIALIST_REMINDER"
+  }
+}

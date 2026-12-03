@@ -1,0 +1,10 @@
+[S3] WORLD HEALTH ORGANIZATION (WHO) — DIABETES, OBESITY & NCD PEN/HEARTS GUIDELINES (SUMMARY)
+
+1. Anthropometric Cutoffs — Overweight, Obesity, and Subcutaneous Adiposity:
+WHO defines adult overweight as Body Mass Index (BMI) 25.0–29.9 kg/m² and obesity as BMI >= 30.0 kg/m² (while recognizing elevated cardiometabolic risk in Asian populations starting at BMI >= 23.0 kg/m²). Increased triceps skinfold thickness (SkinThickness >= 35 mm) reflects excess subcutaneous adiposity associated with sedentary lifestyle and reduced peripheral insulin sensitivity.
+
+2. Physical Activity & Dietary Salt Reduction (WHO PEN & SHAKE):
+WHO recommends at least 150 minutes per week of moderate-intensity aerobic physical activity (or 75 minutes vigorous-intensity) combined with muscle-strengthening activities on 2 or more days per week to enhance skeletal muscle GLUT4 glucose uptake. For blood pressure control (especially diastolic BP >= 90 mmHg), WHO SHAKE and HEARTS guidelines advise reducing dietary salt intake to < 5g/day (< 2g sodium/day).
+
+3. Primary Care NCD Prevention & Microvascular Protection:
+Under the WHO Package of Essential Noncommunicable (PEN) Disease Interventions, integrated control of plasma glucose, blood pressure, and body weight reduces systemic microangiopathy, chronic kidney disease, visual impairment, and obstetric complications such as gestational hypertension and preeclampsia in women with high parity or prior hyperglycemia.

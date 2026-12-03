@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diabetes MAS v2 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</title>
+  <style>
+    :root {
+      --bg: #f3f6fb;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #dce4f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --low: #059669;
+      --low-bg: #ecfdf5;
+      --moderate: #d97706;
+      --moderate-bg: #fffbeb;
+      --high: #dc2626;
+      --high-bg: #fef2f2;
+      --rl-accent: #7c3aed;
+      --rl-bg: #f5f3ff;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #2b384d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #60a5fa;
+      --low: #34d399;
+      --low-bg: rgba(16, 185, 129, 0.14);
+      --moderate: #fbbf24;
+      --moderate-bg: rgba(245, 158, 11, 0.14);
+      --high: #f87171;
+      --high-bg: rgba(239, 68, 68, 0.16);
+      --rl-accent: #a78bfa;
+      --rl-bg: rgba(139, 92, 246, 0.14);
+      --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 4px 0 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+      padding: 11px 18px;
+      font-size: 0.95rem;
+      width: 100%;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 390px 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+
+    @media (max-width: 1060px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-title {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .presets {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .preset-btn {
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .preset-btn:hover { border-color: var(--primary); }
+    .preset-tag {
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field.full { grid-column: 1 / -1; }
+    .field label {
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .field small {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      outline: 2px solid rgba(37, 99, 235, 0.28);
+      border-color: var(--primary);
+    }
+
+    .results-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .badge-low { background: var(--low-bg); color: var(--low); border: 1px solid var(--low); }
+    .badge-moderate { background: var(--moderate-bg); color: var(--moderate); border: 1px solid var(--moderate); }
+    .badge-high { background: var(--high-bg); color: var(--high); border: 1px solid var(--high); }
+    .badge-rl { background: var(--rl-bg); color: var(--rl-accent); border: 1px solid var(--rl-accent); }
+    .badge-source {
+      background: var(--surface-alt);
+      color: var(--primary);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, Consolas, monospace;
+    }
+
+    .prob-track {
+      height: 16px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    .prob-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .alert-danger {
+      background: var(--high-bg);
+      border: 2px solid var(--high);
+      color: var(--high);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+
+    .alert-error-box {
+      background: var(--high-bg);
+      border: 1px solid var(--high);
+      color: var(--high);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 0.9rem;
+    }
+
+    .rule-item, .kg-item, .doc-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+      font-size: 0.87rem;
+    }
+
+    .path-chip {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.8rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .kg-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+    }
+
+    .contrib-bar-wrap {
+      width: 110px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .contrib-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    .rl-card {
+      border: 1px dashed var(--rl-accent);
+      background: var(--rl-bg);
+    }
+
+    .explanation-box {
+      white-space: pre-wrap;
+      font-size: 0.9rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .kpi-box small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.76rem;
+    }
+    .kpi-box strong {
+      font-size: 1.12rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+
+    pre.json-viewer {
+      max-height: 360px;
+      overflow: auto;
+      font-size: 0.79rem;
+      margin: 0;
+      padding: 12px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .placeholder {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--muted);
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>Diabetes MAS v2 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
+        <p>Giao thức AgentMessage v2.0 • MLP Calibrated (Early Stopping + Tuned Threshold) • Hybrid RAG (Neo4j/NetworkX + Medical Docs) • RL Tách biệt</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn" id="btnToggleRawMsg" disabled>Raw Agent Messages (JSON)</button>
+        <button type="button" class="btn" id="btnLoadAudit">Xem Audit Log</button>
+        <button type="button" class="btn" id="btnToggleTheme">Chế độ Tối / Sáng</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <!-- Cột nhập liệu -->
+      <section class="card">
+        <h2 class="card-title">Hồ sơ 8 chỉ số lâm sàng</h2>
+
+        <div class="presets">
+          <button type="button" class="preset-btn" onclick="fillPreset('low')">
+            <span>Ca nguy cơ thấp</span>
+            <span class="preset-tag badge-low">LOW</span>
+          </button>
+          <button type="button" class="preset-btn" onclick="fillPreset('high')">
+            <span>Ca nguy cơ cao</span>
+            <span class="preset-tag badge-high">HIGH</span>
+          </button>
+          <button type="button" class="preset-btn" onclick="fillPreset('conflict')">
+            <span>Ca mâu thuẫn DL-Rule</span>
+            <span class="preset-tag badge-moderate">Human Review</span>
+          </button>
+        </div>
+
+        <form id="assessForm">
+          <div class="form-grid">
+            {% for spec in feature_specs %}
+            <div class="field">
+              <label for="f_{{ spec.name }}">{{ spec.name }} ({{ spec.unit }})</label>
+              <input
+                id="f_{{ spec.name }}"
+                name="{{ spec.name }}"
+                type="number"
+                step="{{ '1' if spec.is_integer else 'any' }}"
+                required
+                placeholder="{{ spec.min_value }} - {{ spec.max_value }}"
+              />
+              <small>Hợp lệ: [{{ spec.min_value }} .. {{ spec.max_value }}]</small>
+            </div>
+            {% endfor %}
+
+            <div class="field full">
+              <label for="adherence_level">Mức độ tuân thủ (cho RL mô phỏng)</label>
+              <select id="adherence_level" name="adherence_level">
+                <option value="GOOD">GOOD — Tuân thủ tốt</option>
+                <option value="AVERAGE" selected>AVERAGE — Tuân thủ trung bình</option>
+                <option value="POOR">POOR — Tuân thủ kém</option>
+              </select>
+            </div>
+
+            <div class="field full">
+              <label for="question">Câu hỏi lâm sàng tùy chọn</label>
+              <textarea
+                id="question"
+                name="question"
+                rows="2"
+                placeholder="Ví dụ: Chỉ số Glucose và BMI hiện tại có nguy cơ biến chứng gì và cần xét nghiệm gì tiếp theo?"
+              ></textarea>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="btnSubmit">
+            Chạy Đánh giá Đa Tác Tử (7 Agents)
+          </button>
+        </form>
+      </section>
+
+      <!-- Cột kết quả -->
+      <section class="results-stack">
+        <div id="emptyState" class="card placeholder">
+          Chọn một ca mẫu nhanh hoặc nhập 8 chỉ số sinh học bên trái rồi nhấn
+          <strong>Chạy Đánh giá Đa Tác Tử</strong> để xem phân tích từ 7 Agents.
+        </div>
+
+        <div id="validationErrorBox" class="alert-error-box hidden"></div>
+
+        <div id="resultsContainer" class="results-stack hidden">
+          <!-- Khối 1: Dự đoán DL & Đóng góp từng chỉ số -->
+          <div class="card">
+            <div class="card-title">
+              <span>1. Dự đoán Deep Learning &amp; Đóng góp từng chỉ số</span>
+              <span id="dlTierBadge" class="badge"></span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px;">
+              <strong id="dlProbText" style="font-size:1.5rem;">0%</strong>
+              <span id="dlThreshInfo" style="font-size:0.82rem; color:var(--muted);"></span>
+            </div>
+            <div class="prob-track">
+              <div id="dlProbBar" class="prob-fill"></div>
+            </div>
+
+            <div style="margin-top:14px;">
+              <strong style="font-size:0.86rem;">Mức độ đóng góp từng chỉ số (so với trung vị chuẩn tập train):</strong>
+              <table style="margin-top:6px;">
+                <thead>
+                  <tr>
+                    <th>Đặc trưng</th>
+                    <th>Giá trị BN</th>
+                    <th>Trung vị</th>
+                    <th>Ảnh hưởng xác suất</th>
+                    <th>Xu hướng</th>
+                  </tr>
+                </thead>
+                <tbody id="contribTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Khối 2: Luật lâm sàng & Cảnh báo needs_human_review -->
+          <div class="card">
+            <div class="card-title">
+              <span>2. Luật lâm sàng ADA / WHO &amp; Kiểm tra Mâu thuẫn</span>
+              <span id="ruleTierBadge" class="badge"></span>
+            </div>
+            <div id="humanReviewBanner" class="alert-danger hidden"></div>
+            <div id="rulesList"></div>
+          </div>
+
+          <!-- Khối 3: Hybrid RAG — Đường đi đồ thị + Thực thể KG + Tài liệu y khoa -->
+          <div class="card">
+            <div class="card-title">
+              <span>3. Hybrid RAG: Đường đi Đồ thị &amp; Tài liệu Y khoa</span>
+              <span id="kgModeBadge" class="badge"></span>
+            </div>
+
+            <div style="margin-bottom:12px;">
+              <strong style="font-size:0.86rem;">Đường đi suy luận trên đồ thị (Graph Reasoning Paths):</strong>
+              <div id="kgPathsList" style="margin-top:6px;"></div>
+            </div>
+
+            <div style="margin-bottom:12px;">
+              <strong style="font-size:0.86rem;">Thực thể Knowledge Graph liên quan:</strong>
+              <div id="kgEvidences" class="kg-grid" style="margin-top:6px;"></div>
+            </div>
+
+            <div>
+              <strong style="font-size:0.86rem;">Trích đoạn tài liệu hướng dẫn (kb/medical_docs/ • TF-IDF Cosine):</strong>
+              <div id="kgDocsList" style="margin-top:6px;"></div>
+            </div>
+          </div>
+
+          <!-- Khối 4: Giải thích tổng hợp tiếng Việt -->
+          <div class="card">
+            <div class="card-title">
+              <span>4. Giải thích tổng hợp tiếng Việt (Trích dẫn [S1], [S2], [S3])</span>
+              <span id="citationsBadges" style="display:flex; flex-wrap:wrap; gap:6px;"></span>
+            </div>
+            <div id="explanationText" class="explanation-box"></div>
+          </div>
+
+          <!-- Khối 5: Khuyến nghị RL tách biệt + Trace độ trễ -->
+          <div class="card rl-card">
+            <div class="card-title">
+              <span>5A. Khuyến nghị RL Mô phỏng (Tách biệt khỏi chẩn đoán)</span>
+              <span id="rlStateBadge" class="badge badge-rl"></span>
+            </div>
+            <div id="rlContent" style="font-size:0.9rem;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>5B. Trace Độ trễ Thực thi Từng Agent (ms)</span>
+              <span id="totalLatencyBadge" class="badge badge-source"></span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Trạng thái</th>
+                  <th>Thời gian (ms)</th>
+                  <th>Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="traceTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Khối Raw Agent Messages (JSON) phục vụ demo -->
+        <div id="rawMessagesPanel" class="card hidden">
+          <div class="card-title">
+            <span>Raw Agent Messages (Chuẩn AgentMessage v2.0 — 6 trường)</span>
+            <button type="button" class="btn" onclick="document.getElementById('rawMessagesPanel').classList.add('hidden')">Đóng</button>
+          </div>
+          <pre id="rawMessagesJson" class="json-viewer"></pre>
+        </div>
+
+        <!-- Khối Audit Log -->
+        <div id="auditPanel" class="card hidden">
+          <div class="card-title">
+            <span>Nhật ký Phiên khám (logs/audit.jsonl)</span>
+            <button type="button" class="btn" onclick="document.getElementById('auditPanel').classList.add('hidden')">Đóng</button>
+          </div>
+          <pre id="auditJson" class="json-viewer"></pre>
+        </div>
+
+        <!-- Khối Hiệu năng Hệ thống & So sánh Mô hình -->
+        <div class="card" id="systemMetricsCard">
+          <div class="card-title">
+            <span>Hiệu năng Hệ thống MAS &amp; Đối chiếu Mô hình (Bảo vệ kỹ thuật)</span>
+            <span class="badge badge-source">model_comparison.json + mas_benchmark.json</span>
+          </div>
+
+          {% if model_comparison %}
+          <strong style="font-size:0.88rem;">A. Đối chiếu 3 Mô hình trên tập Test (n={{ model_comparison.split.n_test }} • Ngưỡng tối ưu OOF CV):</strong>
+          <table style="margin-top:6px; margin-bottom:14px;">
+            <thead>
+              <tr>
+                <th>Mô hình</th>
+                <th>Ngưỡng</th>
+                <th>ROC-AUC</th>
+                <th>F1-score</th>
+                <th>Recall</th>
+                <th>Precision</th>
+                <th>Brier Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in model_comparison.comparison_table %}
+              <tr>
+                <td><strong>{{ row.model }}</strong></td>
+                <td>{{ "%.2f"|format(row.optimal_threshold) }}</td>
+                <td>{{ "%.4f"|format(row.roc_auc) }}</td>
+                <td>{{ "%.4f"|format(row.f1_score) }}</td>
+                <td>{{ "%.4f"|format(row.recall) }}</td>
+                <td>{{ "%.4f"|format(row.precision) }}</td>
+                <td>{{ "%.4f"|format(row.brier_score) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <p style="font-size:0.85rem; color:var(--muted);">Chưa có models/model_comparison.json.</p>
+          {% endif %}
+
+          {% if mas_benchmark %}
+          <strong style="font-size:0.88rem;">B. Benchmark Toàn Hệ thống 7 Agents ({{ mas_benchmark.n_samples }} mẫu bệnh án thực tế):</strong>
+          <div class="kpi-grid" style="margin-top:8px;">
+            <div class="kpi-box">
+              <small>Tỷ lệ hoàn tất</small>
+              <strong>{{ mas_benchmark.success_count }}/{{ mas_benchmark.n_samples }} ({{ "%.0f"|format(mas_benchmark.success_rate * 100) }}%)</strong>
+            </div>
+            <div class="kpi-box">
+              <small>Độ trễ TB / P95</small>
+              <strong>{{ "%.1f"|format(mas_benchmark.latency_ms.avg_total_ms) }} / {{ "%.1f"|format(mas_benchmark.latency_ms.p95_total_ms) }} ms</strong>
+            </div>
+            <div class="kpi-box">
+              <small>Needs Human Review</small>
+              <strong>{{ mas_benchmark.needs_human_review_count }}/{{ mas_benchmark.success_count }} ({{ "%.1f"|format(mas_benchmark.needs_human_review_rate * 100) }}%)</strong>
+            </div>
+            <div class="kpi-box">
+              <small>Độ phủ trích dẫn [S1-S3]</small>
+              <strong>{{ "%.0f"|format(mas_benchmark.citation_coverage_rate * 100) }}%</strong>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Độ trễ trung bình (ms)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ag, ms in mas_benchmark.latency_ms.agent_avg_ms.items() %}
+              <tr>
+                <td><strong>{{ ag }}</strong></td>
+                <td>{{ "%.3f"|format(ms) }} ms</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <p style="font-size:0.85rem; color:var(--muted);">Chưa có models/mas_benchmark.json. Hãy chạy <code>python evaluate_mas.py</code>.</p>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const PRESETS = {
+      low: {
+        Pregnancies: 0,
+        Glucose: 88,
+        BloodPressure: 66,
+        SkinThickness: 20,
+        Insulin: 75,
+        BMI: 21.5,
+        DiabetesPedigreeFunction: 0.2,
+        Age: 24,
+        adherence_level: "GOOD",
+        question: "Các chỉ số hiện tại của tôi có an toàn không và cần duy trì gì?"
+      },
+      high: {
+        Pregnancies: 5,
+        Glucose: 192,
+        BloodPressure: 88,
+        SkinThickness: 36,
+        Insulin: 220,
+        BMI: 37.8,
+        DiabetesPedigreeFunction: 1.1,
+        Age: 50,
+        adherence_level: "POOR",
+        question: "Với mức đường huyết và BMI này tôi có nguy cơ biến chứng gì và nên làm xét nghiệm gì?"
+      },
+      conflict: {
+        Pregnancies: 0,
+        Glucose: 165,
+        BloodPressure: 58,
+        SkinThickness: 12,
+        Insulin: 25,
+        BMI: 18.5,
+        DiabetesPedigreeFunction: 0.08,
+        Age: 21,
+        adherence_level: "AVERAGE",
+        question: "Tại sao Glucose cao nhưng các chỉ số khác thấp?"
+      }
+    };
+
+    let latestRawMessages = null;
+    const htmlEl = document.documentElement;
+    const savedTheme = localStorage.getItem("mas_theme") || "light";
+    htmlEl.setAttribute("data-theme", savedTheme);
+
+    document.getElementById("btnToggleTheme").addEventListener("click", () => {
+      const next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      htmlEl.setAttribute("data-theme", next);
+      localStorage.setItem("mas_theme", next);
+    });
+
+    document.getElementById("btnToggleRawMsg").addEventListener("click", () => {
+      if (!latestRawMessages) return;
+      const panel = document.getElementById("rawMessagesPanel");
+      const pre = document.getElementById("rawMessagesJson");
+      pre.textContent = JSON.stringify(latestRawMessages, null, 2);
+      panel.classList.toggle("hidden");
+    });
+
+    function fillPreset(key) {
+      const p = PRESETS[key];
+      if (!p) return;
+      for (const [k, v] of Object.entries(p)) {
+        const input = document.querySelector(`[name="${k}"]`);
+        if (input) input.value = v;
+      }
+    }
+
+    function tierClass(tier) {
+      if (tier === "HIGH") return "badge-high";
+      if (tier === "MODERATE") return "badge-moderate";
+      return "badge-low";
+    }
+
+    function tierColor(tier) {
+      if (tier === "HIGH") return "var(--high)";
+      if (tier === "MODERATE") return "var(--moderate)";
+      return "var(--low)";
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    document.getElementById("assessForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnSubmit");
+      btn.disabled = true;
+      btn.textContent = "Đang chạy 7 Agents...";
+
+      const formData = new FormData(e.target);
+      const payload = {};
+      for (const [k, v] of formData.entries()) {
+        payload[k] = v;
+      }
+
+      const emptyState = document.getElementById("emptyState");
+      const errorBox = document.getElementById("validationErrorBox");
+      const resultsBox = document.getElementById("resultsContainer");
+
+      try {
+        const resp = await fetch("/api/assess", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        emptyState.classList.add("hidden");
+
+        if (data.raw_agent_messages) {
+          latestRawMessages = data.raw_agent_messages;
+          document.getElementById("btnToggleRawMsg").disabled = false;
+          if (!document.getElementById("rawMessagesPanel").classList.contains("hidden")) {
+            document.getElementById("rawMessagesJson").textContent = JSON.stringify(latestRawMessages, null, 2);
+          }
+        }
+
+        if (!resp.ok || !data.is_valid) {
+          resultsBox.classList.add("hidden");
+          errorBox.classList.remove("hidden");
+          const errs = (data.errors || ["Lỗi không xác định"]).map(err => `<li>${escapeHtml(err)}</li>`).join("");
+          errorBox.innerHTML = `<strong>Lỗi kiểm tra dữ liệu đầu vào (PatientDataAgent):</strong><ul>${errs}</ul>`;
+          return;
+        }
+
+        errorBox.classList.add("hidden");
+        resultsBox.classList.remove("hidden");
+        renderResults(data);
+      } catch (err) {
+        emptyState.classList.add("hidden");
+        resultsBox.classList.add("hidden");
+        errorBox.classList.remove("hidden");
+        errorBox.textContent = "Lỗi kết nối máy chủ: " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Chạy Đánh giá Đa Tác Tử (7 Agents)";
+      }
+    });
+
+    function renderResults(data) {
+      // 1. DL & Feature Contributions
+      const dl = data.dl_prediction;
+      document.getElementById("dlProbText").textContent = `${dl.probability_percent.toFixed(2)}%`;
+      document.getElementById("dlThreshInfo").textContent =
+        `Ngưỡng tối ưu (CV): ${(dl.optimal_threshold * 100).toFixed(0)}% | LOW < 35% | MODERATE 35–65% | HIGH > 65%`;
+      const dlBadge = document.getElementById("dlTierBadge");
+      dlBadge.className = `badge ${tierClass(dl.risk_tier)}`;
+      dlBadge.textContent = dl.risk_tier;
+      const bar = document.getElementById("dlProbBar");
+      bar.style.width = `${Math.min(100, Math.max(0, dl.probability_percent))}%`;
+      bar.style.background = tierColor(dl.risk_tier);
+
+      const contribs = dl.feature_contributions || [];
+      const maxAbsEffect = Math.max(1, ...contribs.map(c => Math.abs(c.marginal_effect_percent || 0)));
+      document.getElementById("contribTableBody").innerHTML = contribs.map(c => {
+        const eff = Number(c.marginal_effect_percent || 0);
+        const pctWidth = Math.min(100, Math.round((Math.abs(eff) / maxAbsEffect) * 100));
+        const fillCol = eff > 0.5 ? "var(--high)" : (eff < -0.5 ? "var(--low)" : "var(--muted)");
+        const badgeCls = eff > 0.5 ? "badge-high" : (eff < -0.5 ? "badge-low" : "badge-source");
+        const sign = eff > 0 ? "+" : "";
+        return `
+          <tr>
+            <td><strong>${escapeHtml(c.feature)}</strong></td>
+            <td>${escapeHtml(c.patient_value)} <small style="color:var(--muted);">${escapeHtml(c.unit)}</small></td>
+            <td>${escapeHtml(c.median_value)}</td>
+            <td>
+              <span class="contrib-bar-wrap">
+                <span class="contrib-bar-fill" style="width:${pctWidth}%; background:${fillCol}; display:block;"></span>
+              </span>
+              <strong style="margin-left:6px;">${sign}${eff.toFixed(2)}%</strong>
+            </td>
+            <td><span class="badge ${badgeCls}">${escapeHtml(c.direction)}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      // 2. Rules & Human Review
+      const rule = data.rule_analysis;
+      const ruleBadge = document.getElementById("ruleTierBadge");
+      ruleBadge.className = `badge ${tierClass(rule.rule_risk_tier)}`;
+      ruleBadge.textContent = `Rule: ${rule.rule_risk_tier}`;
+
+      const hrBanner = document.getElementById("humanReviewBanner");
+      if (data.needs_human_review) {
+        hrBanner.classList.remove("hidden");
+        const reasons = (data.conflict_reasons || []).map(r => `<div>• ${escapeHtml(r)}</div>`).join("");
+        hrBanner.innerHTML = `<div>CẢNH BÁO ĐỎ (needs_human_review = True): Yêu cầu bác sĩ trực tiếp xem xét!</div>${reasons}`;
+      } else {
+        hrBanner.classList.add("hidden");
+        hrBanner.innerHTML = "";
+      }
+
+      document.getElementById("rulesList").innerHTML = (rule.triggered_rules || []).map(r => `
+        <div class="rule-item">
+          <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:4px;">
+            <strong>${escapeHtml(r.feature)} (${escapeHtml(r.rule_id)})</strong>
+            <span>
+              <span class="badge ${tierClass(r.severity)}">${escapeHtml(r.severity)}</span>
+              <span class="badge badge-source">[${escapeHtml(r.source_id)}]</span>
+            </span>
+          </div>
+          <div>${escapeHtml(r.message)}</div>
+        </div>
+      `).join("");
+
+      // 3. Hybrid KG + Graph Paths + Docs RAG
+      const kg = data.kg_evidence;
+      const kgBadge = document.getElementById("kgModeBadge");
+      if (kg.storage_mode === "neo4j") {
+        kgBadge.className = "badge badge-low";
+        kgBadge.textContent = "Neo4j Desktop";
+      } else {
+        kgBadge.className = "badge badge-moderate";
+        kgBadge.textContent = "Local Fallback (NetworkX)";
+      }
+
+      const gPaths = kg.graph_paths || [];
+      document.getElementById("kgPathsList").innerHTML = gPaths.length
+        ? gPaths.slice(0, 6).map(gp => {
+            const tags = (gp.source_ids || []).map(s => `<span class="badge badge-source">[${escapeHtml(s)}]</span>`).join(" ");
+            return `<div class="path-chip"><span>${escapeHtml(gp.path_str)}</span><span>${tags}</span></div>`;
+          }).join("")
+        : "<div style='font-size:0.84rem; color:var(--muted);'>Không có đường đi mở rộng.</div>";
+
+      document.getElementById("kgEvidences").innerHTML = (kg.evidences || []).map(ev => `
+        <div class="kg-item">
+          <div style="display:flex; justify-content:space-between; gap:6px; margin-bottom:4px;">
+            <span class="badge badge-source">${escapeHtml(ev.label)}</span>
+            <span class="badge badge-source">[${escapeHtml(ev.source_id)}]</span>
+          </div>
+          <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(ev.name)}</div>
+          <div style="color:var(--muted); font-size:0.82rem; margin-bottom:6px;">${escapeHtml(ev.description)}</div>
+          <div style="font-size:0.75rem; color:var(--primary);">${escapeHtml(ev.citation)}</div>
+        </div>
+      `).join("");
+
+      const docs = kg.doc_passages || [];
+      document.getElementById("kgDocsList").innerHTML = docs.length
+        ? docs.map(d => `
+          <div class="doc-item">
+            <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:4px;">
+              <strong>${escapeHtml(d.filename)} — ${escapeHtml(d.title)}</strong>
+              <span>
+                <span class="badge badge-source">Cosine: ${Number(d.cosine_score).toFixed(3)}</span>
+                <span class="badge badge-source">[${escapeHtml(d.source_id)}]</span>
+              </span>
+            </div>
+            <div style="color:var(--muted); font-size:0.82rem;">${escapeHtml(d.snippet)}</div>
+          </div>
+        `).join("")
+        : "<div style='font-size:0.84rem; color:var(--muted);'>Không có trích đoạn tài liệu phù hợp.</div>";
+
+      // 4. Explanation
+      const exp = data.explanation;
+      document.getElementById("citationsBadges").innerHTML = (exp.citations_used || [])
+        .map(c => `<span class="badge badge-source" title="${escapeHtml(c.reference)}">[${escapeHtml(c.source_id)}] ${escapeHtml(c.name)}</span>`)
+        .join("");
+      document.getElementById("explanationText").textContent = exp.full_text;
+
+      // 5A. RL Simulation
+      const rl = data.rl_simulation;
+      document.getElementById("rlStateBadge").textContent = `State: ${rl.state}`;
+      document.getElementById("rlContent").innerHTML = `
+        <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(rl.action_label)} (<code>${escapeHtml(rl.recommended_action)}</code>)</div>
+        <div style="margin-bottom:6px;">${escapeHtml(rl.action_description)}</div>
+        <div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(rl.policy_note)}</div>
+      `;
+
+      // 5B. Trace
+      document.getElementById("totalLatencyBadge").textContent = `Tổng: ${data.total_duration_ms} ms`;
+      document.getElementById("traceTableBody").innerHTML = (data.trace || []).map(t => `
+        <tr>
+          <td><strong>${escapeHtml(t.agent)}</strong></td>
+          <td><span class="badge badge-low">${escapeHtml(t.status)}</span></td>
+          <td>${Number(t.duration_ms).toFixed(3)} ms</td>
+          <td style="color:var(--muted);">${escapeHtml(t.detail || "")}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("btnLoadAudit").addEventListener("click", async () => {
+      const panel = document.getElementById("auditPanel");
+      const pre = document.getElementById("auditJson");
+      panel.classList.remove("hidden");
+      pre.textContent = "Đang tải...";
+      const resp = await fetch("/api/audit?limit=10");
+      const data = await resp.json();
+      pre.textContent = JSON.stringify(data, null, 2);
+    });
+  </script>
+</body>
+</html>

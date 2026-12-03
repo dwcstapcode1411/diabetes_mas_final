@@ -1,0 +1,62 @@
+{
+  "n_samples": 50,
+  "success_count": 50,
+  "success_rate": 1.0,
+  "positive_samples": 17,
+  "negative_samples": 33,
+  "storage_modes": {
+    "neo4j": 50
+  },
+  "latency_ms": {
+    "avg_total_ms": 122.133,
+    "median_total_ms": 50.178,
+    "p95_total_ms": 139.754,
+    "min_total_ms": 39.214,
+    "max_total_ms": 2828.658,
+    "agent_avg_ms": {
+      "PatientDataAgent": 0.05,
+      "PredictionDLAgent": 16.52,
+      "RuleBasedAgent": 0.035,
+      "KGRAGAgent": 103.98,
+      "ExplanationAgent": 0.101,
+      "RLSimulationAgent": 0.02,
+      "MonitoringAgent": 1.313
+    }
+  },
+  "needs_human_review_count": 4,
+  "needs_human_review_rate": 0.08,
+  "citation_coverage_count": 50,
+  "citation_coverage_rate": 1.0,
+  "source_coverage_counts": {
+    "S1": 50,
+    "S2": 50,
+    "S3": 47
+  },
+  "rag_stats": {
+    "avg_kg_evidences_per_case": 8,
+    "avg_graph_paths_per_case": 9.6,
+    "avg_doc_passages_per_case": 3
+  },
+  "dl_tier_distribution": {
+    "MODERATE": 9,
+    "LOW": 26,
+    "HIGH": 15
+  },
+  "rule_tier_distribution": {
+    "HIGH": 28,
+    "MODERATE": 19,
+    "LOW": 3
+  },
+  "rl_action_distribution": {
+    "PRIORITY_SPECIALIST_REMINDER": 28,
+    "BIWEEKLY_CHECKIN_GLUCOSE": 6,
+    "LIFESTYLE_COACHING_1M": 7,
+    "WEEKLY_ADHERENCE_NUDGE": 8,
+    "ROUTINE_EDUCATION_3M": 1
+  },
+  "dl_metrics_on_benchmark": {
+    "roc_auc": 0.871658,
+    "f1_score_tuned": 0.731707,
+    "recall_tuned": 0.882353
+  }
+}

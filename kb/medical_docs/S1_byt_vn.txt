@@ -1,0 +1,13 @@
+[S1] HƯỚNG DẪN CHẨN ĐOÁN VÀ ĐIỀU TRỊ ĐÁI THÁO ĐƯỜNG TÍP 2 — BỘ Y TẾ VIỆT NAM (QĐ 5481/QĐ-BYT)
+
+1. Tiêu chuẩn chẩn đoán và khẳng định đái tháo đường:
+Theo Quyết định 5481/QĐ-BYT của Bộ Y tế Việt Nam, chẩn đoán xác định đái tháo đường khi có ít nhất một trong các tiêu chuẩn xét nghiệm chuẩn: Glucose huyết tương lúc đói (FPG) >= 126 mg/dL (>= 7.0 mmol/L), hoặc Glucose huyết tương sau 2 giờ làm nghiệm pháp dung nạp glucose đường uống (OGTT 75g) >= 200 mg/dL (>= 11.1 mmol/L), hoặc HbA1c >= 6.5%. Khi không có triệu chứng tăng đường huyết kinh điển rõ rệt, cần lặp lại xét nghiệm lần thứ hai để khẳng định chẩn đoán.
+
+2. Đối tượng nguy cơ cao cần tầm soát chủ động:
+Bộ Y tế Việt Nam khuyến cáo sàng lọc định kỳ ở người trưởng thành >= 45 tuổi hoặc người có thừa cân/béo phì (BMI >= 23 kg/m² theo ngưỡng châu Á hoặc BMI >= 25 kg/m² theo WHO) kèm ít nhất một yếu tố nguy cơ: tiền sử gia đình có người mắc đái tháo đường (DiabetesPedigreeFunction cao), tăng huyết áp (huyết áp tâm trương >= 90 mmHg hoặc đang điều trị), phụ nữ có tiền sử đái tháo đường thai kỳ hoặc sinh con >= 4kg, mang thai nhiều lần (Pregnancies >= 4).
+
+3. Quản lý tăng huyết áp đồng mắc và bảo vệ cơ quan đích:
+Người nghi ngờ hoặc mắc đái tháo đường có tăng huyết áp tâm trương >= 90 mmHg cần kiểm soát đồng thời huyết áp và đường huyết nhằm giảm nguy cơ đột quỵ, bệnh mạch vành và suy thận mạn. Cần tầm soát định kỳ hằng năm các biến chứng vi mạch: khám đáy mắt phát hiện bệnh võng mạc đái tháo đường, xét nghiệm albumin niệu (ACR) và mức lọc cầu thận (eGFR) tầm soát bệnh thận đái tháo đường, khám bàn chân phát hiện sớm loét bàn chân.
+
+4. Nguyên tắc an toàn và chuyển khám chuyên khoa:
+Mọi trường hợp đường huyết tăng rõ rệt (>= 160 mg/dL) hoặc có mâu thuẫn giữa kết quả sàng lọc định lượng và ngưỡng sinh hóa lâm sàng phải được chuyển khám bác sĩ chuyên khoa Nội tiết để thăm khám lâm sàng trực tiếp. Việc lựa chọn thuốc hạ đường huyết (như Metformin hoặc phác đồ phối hợp) thuộc thẩm quyền chỉ định cá thể hóa của bác sĩ chuyên khoa; các công cụ hỗ trợ sàng lọc tuyệt đối không tự ý kê đơn thuốc.

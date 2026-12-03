@@ -1,0 +1,13 @@
+[S2] AMERICAN DIABETES ASSOCIATION (ADA) — STANDARDS OF CARE IN DIABETES (SUMMARY)
+
+1. Glycemic Classification & Diagnostic Cutoffs:
+According to the ADA Standards of Care (Section 2), normal fasting plasma glucose is < 100 mg/dL (< 5.6 mmol/L). Prediabetes (Impaired Fasting Glucose) is defined as plasma glucose between 100 and 125 mg/dL (5.6–6.9 mmol/L), carrying elevated lifetime risk of progression to Type 2 Diabetes and atherosclerotic cardiovascular disease (ASCVD). Diabetes threshold corresponds to fasting glucose >= 126 mg/dL (>= 7.0 mmol/L) or 2-hour OGTT plasma glucose >= 200 mg/dL (>= 11.1 mmol/L). Plasma glucose < 70 mg/dL (< 3.9 mmol/L) warrants attention for potential hypoglycemia.
+
+2. Insulin Resistance, Beta-cell Dysfunction, and Genetic Risk:
+Markedly elevated 2-hour serum insulin (>= 150 mu U/mL) reflects compensatory hyperinsulinemia driven by peripheral insulin resistance. Conversely, low serum insulin (< 30 mu U/mL) concurrent with diabetic-range hyperglycemia (>= 126 mg/dL) suggests progressive pancreatic beta-cell dysfunction. Elevated family pedigree risk (DiabetesPedigreeFunction >= 0.8) and age >= 45 years significantly increase diabetes susceptibility and support routine screening.
+
+3. Lifestyle Prevention, Medical Nutrition Therapy (MNT), and DSMES:
+ADA Section 3 and Section 5 recommend structured lifestyle modification for prediabetes and high-risk individuals: targeting 5–7% initial body weight reduction, individualized Medical Nutrition Therapy (reducing refined sugars and simple carbohydrates while increasing dietary fiber), and Diabetes Self-Management Education and Support (DSMES) to sustain long-term glycemic and behavioral adherence.
+
+4. Complication Prevention and Multifactorial Cardiovascular Risk:
+Chronic hyperglycemia and blood pressure elevation (>= 80–90 mmHg diastolic) accelerate atherosclerotic cardiovascular disease (ASCVD), diabetic nephropathy, retinopathy, peripheral neuropathy, and acute hyperglycemic crises (DKA/HHS). Confirmatory clinical diagnosis and pharmacologic management must always be established by a licensed clinician.

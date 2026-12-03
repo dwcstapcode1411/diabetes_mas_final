@@ -1,0 +1,9 @@
+flask
+numpy
+pandas
+scikit-learn
+joblib
+neo4j
+networkx
+python-dotenv
+pytest

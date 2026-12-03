@@ -1,0 +1,139 @@
+{
+  "model_path": "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\models\\mlp_calibrated.joblib",
+  "features": [
+    "Pregnancies",
+    "Glucose",
+    "BloodPressure",
+    "SkinThickness",
+    "Insulin",
+    "BMI",
+    "DiabetesPedigreeFunction",
+    "Age"
+  ],
+  "mlp_params": {
+    "hidden_layer_sizes": [
+      64,
+      32,
+      16
+    ],
+    "max_iter": 1000,
+    "early_stopping": true,
+    "n_iter_no_change": 15,
+    "validation_fraction": 0.15,
+    "calibration_method": "isotonic",
+    "calibration_cv": 3,
+    "random_state": 42
+  },
+  "n_train": 614,
+  "n_test": 154,
+  "train_positive_rate": 0.348534,
+  "test_positive_rate": 0.350649,
+  "outliers_converted_to_nan": {
+    "Pregnancies": 0,
+    "Glucose": 5,
+    "BloodPressure": 35,
+    "SkinThickness": 227,
+    "Insulin": 374,
+    "BMI": 11,
+    "DiabetesPedigreeFunction": 0,
+    "Age": 0
+  },
+  "optimal_threshold": 0.33,
+  "threshold_tuning": {
+    "method": "5-fold OOF CV maximizing (F1, Recall) on train split",
+    "cv_folds": 5,
+    "optimal_threshold": 0.33,
+    "validation_f1": 0.686508,
+    "validation_recall": 0.808411,
+    "validation_precision": 0.596552,
+    "default_0_5_f1": 0.610256,
+    "default_0_5_recall": 0.556075,
+    "default_0_5_precision": 0.676136
+  },
+  "risk_tier_thresholds": {
+    "LOW": "< 0.35",
+    "MODERATE": "0.35 - 0.65",
+    "HIGH": "> 0.65",
+    "binary_decision_threshold": 0.33
+  },
+  "feature_medians": {
+    "Pregnancies": 3.0,
+    "Glucose": 117.0,
+    "BloodPressure": 72.0,
+    "SkinThickness": 29.0,
+    "Insulin": 125.0,
+    "BMI": 32.4,
+    "DiabetesPedigreeFunction": 0.3825,
+    "Age": 29.0
+  },
+  "feature_means": {
+    "Pregnancies": 3.819218,
+    "Glucose": 121.67101,
+    "BloodPressure": 72.140065,
+    "SkinThickness": 29.042345,
+    "Insulin": 137.705212,
+    "BMI": 32.448208,
+    "DiabetesPedigreeFunction": 0.477428,
+    "Age": 33.36645
+  },
+  "feature_stds": {
+    "Pregnancies": 3.311448,
+    "Glucose": 29.979351,
+    "BloodPressure": 12.265119,
+    "SkinThickness": 8.884611,
+    "Insulin": 78.7006,
+    "BMI": 6.818562,
+    "DiabetesPedigreeFunction": 0.330031,
+    "Age": 11.823798
+  },
+  "permutation_importance": [
+    {
+      "feature": "Glucose",
+      "importance_mean": 0.118262,
+      "importance_std": 0.025994,
+      "rank": 1
+    },
+    {
+      "feature": "BMI",
+      "importance_mean": 0.036494,
+      "importance_std": 0.015188,
+      "rank": 2
+    },
+    {
+      "feature": "Age",
+      "importance_mean": 0.026549,
+      "importance_std": 0.007119,
+      "rank": 3
+    },
+    {
+      "feature": "DiabetesPedigreeFunction",
+      "importance_mean": 0.024985,
+      "importance_std": 0.010154,
+      "rank": 4
+    },
+    {
+      "feature": "Pregnancies",
+      "importance_mean": 0.019633,
+      "importance_std": 0.008902,
+      "rank": 5
+    },
+    {
+      "feature": "Insulin",
+      "importance_mean": 0.01104,
+      "importance_std": 0.008669,
+      "rank": 6
+    },
+    {
+      "feature": "SkinThickness",
+      "importance_mean": 0.010389,
+      "importance_std": 0.00638,
+      "rank": 7
+    },
+    {
+      "feature": "BloodPressure",
+      "importance_mean": 0.001395,
+      "importance_std": 0.004193,
+      "rank": 8
+    }
+  ]
+}
