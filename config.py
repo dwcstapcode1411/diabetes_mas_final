@@ -30,8 +30,9 @@ MAS_BENCHMARK_PATH: str = os.getenv(
 )
 
 NEO4J_URI: str = os.getenv("NEO4J_URI", "bolt://localhost:7687")
-NEO4J_USER: str = os.getenv("NEO4J_USER", "neo4j")
+NEO4J_USER: str = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or "neo4j"
 NEO4J_PASSWORD: str = os.getenv("NEO4J_PASSWORD", "12345678")
+NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
 
 KB_DIR: Path = BASE_DIR / "kb"
 MODELS_DIR: Path = BASE_DIR / "models"
@@ -55,6 +56,7 @@ class Config:
     NEO4J_URI = NEO4J_URI
     NEO4J_USER = NEO4J_USER
     NEO4J_PASSWORD = NEO4J_PASSWORD
+    NEO4J_DATABASE = NEO4J_DATABASE
     KB_DIR = KB_DIR
     MODELS_DIR = MODELS_DIR
     TESTS_DIR = TESTS_DIR

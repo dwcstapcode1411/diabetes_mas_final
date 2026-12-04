@@ -177,6 +177,7 @@ class KnowledgeGraphClient:
         uri: str | None = None,
         user: str | None = None,
         password: str | None = None,
+        database: str | None = None,
         connection_timeout: float = 1.5,
         fallback_cooldown_seconds: float = 30.0,
     ) -> None:
@@ -191,9 +192,16 @@ class KnowledgeGraphClient:
         else:
             self.uri = config.NEO4J_URI
 
-        self.user = user if user is not None else os.getenv("NEO4J_USER", config.NEO4J_USER)
+        self.user = (
+            user
+            if user is not None
+            else (os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or config.NEO4J_USER)
+        )
         self.password = (
             password if password is not None else os.getenv("NEO4J_PASSWORD", config.NEO4J_PASSWORD)
+        )
+        self.database = (
+            database if database is not None else os.getenv("NEO4J_DATABASE", config.NEO4J_DATABASE)
         )
         self.connection_timeout = connection_timeout
         self.fallback_cooldown_seconds = fallback_cooldown_seconds
@@ -211,10 +219,11 @@ class KnowledgeGraphClient:
 
     def _get_driver(self) -> Any:
         if self._driver is None:
+            timeout = 5.0 if "databases.neo4j.io" in str(self.uri) or str(self.uri).startswith("neo4j+s://") else self.connection_timeout
             driver = GraphDatabase.driver(
                 self.uri,
                 auth=(self.user, self.password),
-                connection_timeout=self.connection_timeout,
+                connection_timeout=timeout,
             )
             driver.verify_connectivity()
             self._driver = driver
@@ -259,7 +268,8 @@ class KnowledgeGraphClient:
 
         try:
             driver = self._get_driver()
-            with driver.session() as session:
+            session_kwargs = {"database": self.database} if self.database else {}
+            with driver.session(**session_kwargs) as session:
                 if self._cached_all_nodes is None:
                     cached_nodes = [
                         dict(rec["node"])
@@ -391,22 +401,25 @@ def load_kb_to_neo4j(
     uri: str | None = None,
     user: str | None = None,
     password: str | None = None,
+    database: str | None = None,
     clear_existing: bool = True,
 ) -> dict[str, Any]:
-    """Nạp toàn bộ 49 nodes và 55 relations lên Neo4j Desktop."""
+    """Nạp toàn bộ 49 nodes và 55 relations lên Neo4j Desktop hoặc AuraDB Cloud."""
     validate_kb_integrity()
-    target_uri = uri or config.NEO4J_URI
-    target_user = user or config.NEO4J_USER
-    target_password = password or config.NEO4J_PASSWORD
+    target_uri = uri or os.getenv("NEO4J_URI") or config.NEO4J_URI
+    target_user = user or os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or config.NEO4J_USER
+    target_password = password or os.getenv("NEO4J_PASSWORD") or config.NEO4J_PASSWORD
+    target_database = database or os.getenv("NEO4J_DATABASE") or config.NEO4J_DATABASE
 
     driver = GraphDatabase.driver(
         target_uri,
         auth=(target_user, target_password),
-        connection_timeout=5.0,
+        connection_timeout=10.0,
     )
     try:
         driver.verify_connectivity()
-        with driver.session() as session:
+        session_kwargs = {"database": target_database} if target_database else {}
+        with driver.session(**session_kwargs) as session:
             session.run(
                 "CREATE CONSTRAINT kb_entity_id IF NOT EXISTS "
                 "FOR (n:KBEntity) REQUIRE n.id IS UNIQUE"
@@ -449,6 +462,7 @@ def load_kb_to_neo4j(
         return {
             "status": "loaded_neo4j",
             "uri": target_uri,
+            "database": target_database,
             "nodes_loaded": int(node_count),
             "relations_loaded": int(rel_count),
             "sources": list(SOURCES.keys()),
@@ -460,8 +474,9 @@ def load_kb_to_neo4j(
 def main() -> None:
     try:
         result = load_kb_to_neo4j()
-        print("=== NẠP KNOWLEDGE GRAPH LÊN NEO4J DESKTOP THÀNH CÔNG ===")
+        print("=== NẠP KNOWLEDGE GRAPH LÊN NEO4J THÀNH CÔNG ===")
         print(f"URI      : {result['uri']}")
+        print(f"Database : {result['database']}")
         print(f"Nodes    : {result['nodes_loaded']}")
         print(f"Relations: {result['relations_loaded']}")
         print(f"Sources  : {result['sources']}")
