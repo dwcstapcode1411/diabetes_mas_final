@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: diabetes-mas-v2
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120 app:app
+    healthCheckPath: /api/metrics
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DATA_PATH
+        value: data/diabetes_dataset.csv
+      - key: MODEL_PATH
+        value: models/mlp_calibrated.joblib
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USER
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false

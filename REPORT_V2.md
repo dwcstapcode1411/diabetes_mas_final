@@ -1,6 +1,6 @@
 # BÁO CÁO KỸ THUẬT DỰ ÁN (PROJECT V2)
 
-**Đề tài:** Xây dựng Hệ Đa Tác Tử Hỗ trợ Sàng lọc Nguy cơ Bệnh Đái tháo đường kết hợp Deep Learning Hiệu chỉnh Xác suất, Luật Lâm sàng, Knowledge Graph RAG và Học tăng cường Mô phỏng (`diabetes_mas_final`)
+**Đề tài:** Xây dựng Hệ Đa Tác Tử Hỗ trợ Sàng lọc Nguy cơ Bệnh Đái tháo đường kết hợp Deep Learning Hiệu chỉnh Xác suất, Luật Lâm sàng, Knowledge Graph Hybrid RAG và Học tăng cường Mô phỏng (`diabetes_mas_final`)
 
 ---
 
@@ -10,16 +10,16 @@
 Đái tháo đường (Diabetes Mellitus) là một trong những bệnh mạn tính không lây nhiễm có tốc độ gia tăng nhanh và gây gánh nặng lớn lên hệ thống y tế toàn cầu [S2][S3]. Trong thực hành sàng lọc ban đầu, các mô hình học máy truyền thống và mạng nơ-ron sâu (Deep Learning) thường hoạt động như một "hộp đen" (black-box): chỉ xuất ra xác suất dự đoán mà thiếu căn cứ y khoa đối chiếu, dễ mất độ tin cậy khi dữ liệu đầu vào thiếu hoặc mang đặc trưng bất thường, và không có cơ chế tự phát hiện mâu thuẫn với các hướng dẫn lâm sàng chuẩn hóa.
 
 ### 1.2. Giải pháp theo kiến trúc Project v2
-Dự án `diabetes_mas_final` triển khai kiến trúc **Hệ Đa Tác Tử (Multi-Agent System — 7 Agents)** nhằm giải quyết đồng thời 4 yêu cầu cốt lõi của một hệ hỗ trợ quyết định lâm sàng an toàn:
+Dự án `diabetes_mas_final` triển khai kiến trúc **Hệ Đa Tác Tử (Multi-Agent System — 7 Agents)** giao tiếp chuẩn hóa qua gói tin `AgentMessage` (`schemas.py`, phiên bản `2.0`), giải quyết đồng thời 4 yêu cầu cốt lõi của một hệ hỗ trợ quyết định lâm sàng an toàn:
 1. **Kiểm soát chặt chất lượng dữ liệu đầu vào & chống rò rỉ dữ liệu** (`PatientDataAgent` + `features.py`).
-2. **Dự đoán định lượng có hiệu chỉnh xác suất** (`PredictionDLAgent` sử dụng `MLPClassifier` hiệu chỉnh Isotonic).
-3. **Đối chiếu minh bạch với luật lâm sàng & Knowledge Graph có trích dẫn nguồn chuẩn** (`RuleBasedAgent` + `KGRAGAgent` với 3 nguồn `[S1]` Bộ Y tế Việt Nam, `[S2]` ADA Standards of Care, `[S3]` WHO).
-4. **Cơ chế an toàn lâm sàng chủ động (`needs_human_review`) & tách biệt hoàn toàn tác tử RL nhắc lịch** (`ExplanationAgent`, `MonitoringAgent`, `RLSimulationAgent`, `CoordinatorAgent`).
+2. **Dự đoán định lượng có hiệu chỉnh xác suất & giải thích đóng góp đặc trưng** (`PredictionDLAgent` sử dụng `MLPClassifier` có `early_stopping=True`, hiệu chỉnh Isotonic, tối ưu ngưỡng OOF CV và auto cold-start safety).
+3. **Đối chiếu minh bạch với luật lâm sàng & Hybrid RAG có trích dẫn nguồn chuẩn** (`RuleBasedAgent` + `KGRAGAgent` kết hợp Neo4j Cypher/NetworkX với mở rộng từ đồng nghĩa song ngữ Việt–Anh trên tài liệu `kb/medical_docs/*.txt` thuộc 3 nguồn `[S1]` Bộ Y tế Việt Nam, `[S2]` ADA Standards of Care, `[S3]` WHO).
+4. **Cơ chế an toàn lâm sàng chủ động (`needs_human_review`) & tách biệt hoàn toàn tác tử RL nhắc lịch** (`ExplanationAgent`, `MonitoringAgent` an toàn đa luồng, `RLSimulationAgent`, `CoordinatorAgent`).
 
 ### 1.3. Nguyên tắc an toàn y khoa và phạm vi hệ thống
 - Hệ thống đóng vai trò **hỗ trợ sàng lọc nguy cơ và cung cấp thông tin tham khảo**, tuyệt đối **không thay thế chẩn đoán của bác sĩ**.
 - Hệ thống **tuyệt đối không tự ý kê đơn thuốc**.
-- Mọi trường hợp có mâu thuẫn giữa mô hình học máy và ngưỡng lâm sàng đều kích hoạt cờ cảnh báo đỏ `needs_human_review = True` để bác sĩ trực tiếp xem xét và chỉ định xét nghiệm khẳng định (Glucose lúc đói FPG, nghiệm pháp OGTT 2 giờ, HbA1c).
+- Mọi trường hợp có mâu thuẫn giữa mô hình học máy và ngưỡng lâm sàng (cả âm tính giả lẫn dương tính giả) đều kích hoạt cờ cảnh báo đỏ `needs_human_review = True` để bác sĩ trực tiếp xem xét và chỉ định xét nghiệm khẳng định (Glucose lúc đói FPG, nghiệm pháp OGTT 2 giờ, HbA1c).
 
 ---
 
@@ -28,8 +28,8 @@ Dự án `diabetes_mas_final` triển khai kiến trúc **Hệ Đa Tác Tử (Mu
 ### 2.1. Tổng quan bộ dữ liệu thực tế (`data/diabetes_dataset.csv`)
 Bộ dữ liệu sử dụng là tập dữ liệu **Pima Indians Diabetes** lưu tại `data/diabetes_dataset.csv`, gồm **768 mẫu** và **9 cột** (8 đặc trưng đầu vào + 1 biến mục tiêu nhị phân `Outcome`):
 - Phân bố nhãn mục tiêu `Outcome`:
-  - `Outcome = 0` (Không mắc đái tháo đường): **500 mẫu** (65.10%).
-  - `Outcome = 1` (Mắc đái tháo đường): **268 mẫu** (34.90%).
+  - `Outcome = 0` (Không mắc đái tháo đường): **500 mẫu** (`65.10%`).
+  - `Outcome = 1` (Mắc đái tháo đường): **268 mẫu** (`34.90%`).
 - Không có giá trị `NULL`/`NaN` tường minh trong CSV gốc, tuy nhiên nhiều chỉ số lâm sàng không thể bằng `0` ở người sống lại được mã hóa bằng giá trị `0`.
 
 ### 2.2. Ánh xạ 8 đặc trưng thực tế và xử lý ngoại lai sinh học (`features.py`)
@@ -55,144 +55,163 @@ Module `features.py` ánh xạ chính xác 8 cột đầu vào thực tế vào 
 
 ---
 
-## CHƯƠNG 3. KIẾN TRÚC TỔNG THỂ HỆ ĐA TÁC TỬ (PROJECT V2)
+## CHƯƠNG 3. KIẾN TRÚC TỔNG THỂ HỆ ĐA TÁC TỬ & GIAO THỨC AGENTMESSAGE
 
 ### 3.1. Sơ đồ luồng xử lý của Hệ 7 Tác tử
 
 ```mermaid
 flowchart TD
     User["Dữ liệu bệnh nhân (8 đặc trưng) + Mức tuân thủ + Câu hỏi"] --> Coord["CoordinatorAgent (Agent 7)"]
-    Coord --> A1["1. PatientDataAgent (validate_patient_data)"]
-    A1 -- "Không hợp lệ" --> MonErr["MonitoringAgent -> logs/audit.jsonl + HTTP 400"]
-    A1 -- "Hợp lệ" --> A2["2. PredictionDLAgent (MLP Calibrated)"]
+    Coord --> A1["1. PatientDataAgent (AgentMessage)"]
+    A1 -- "validation_error" --> MonErr["MonitoringAgent (Lock) -> logs/audit.jsonl + HTTP 400"]
+    A1 -- "ok" --> A2["2. PredictionDLAgent (MLP Calibrated + Feature Contributions)"]
     A2 --> A3["3. RuleBasedAgent (Luật ADA/WHO + Check mâu thuẫn)"]
-    A3 --> A4["4. KGRAGAgent (Neo4j Cypher / NetworkX + TF-IDF Cosine)"]
+    A3 --> A4["4. KGRAGAgent (Neo4j Cypher/NetworkX + Bilingual TF-IDF Docs)"]
     A4 --> A5["5. ExplanationAgent (Báo cáo tiếng Việt + [S1][S2][S3])"]
     A3 -. "Ngữ cảnh rủi ro tách biệt" .-> RL["RLSimulationAgent (Q-Learning 9 states x 5 actions)"]
-    A5 --> Mon["6. MonitoringAgent (Trace ms + logs/audit.jsonl)"]
+    A5 --> Mon["6. MonitoringAgent (Sync Trace ms + Thread-Safe logs/audit.jsonl)"]
     RL --> Mon
-    Mon --> Out["Kết quả 5 khối cho Flask API / Web UI"]
+    Mon --> Out["Kết quả 5 khối + Raw AgentMessages cho Flask API / Web UI"]
 ```
 
-### 3.2. Nhiệm vụ của 7 Agents trong `agents.py`
-1. **`PatientDataAgent`**: Gọi `validate_patient_data()` và `prepare_patient_dataframe()` để xác thực miền sinh học và tạo `DataFrame` chuẩn thứ tự cột.
-2. **`PredictionDLAgent`**: Nạp `models/mlp_calibrated.joblib`, suy luận xác suất hiệu chỉnh và gán tầng nguy cơ (`LOW` < 0.35, `MODERATE` 0.35–0.65, `HIGH` > 0.65).
-3. **`RuleBasedAgent`**: Áp dụng bộ luật lâm sàng trên 8 đặc trưng, xuất `kb_ids` để truy xuất đồ thị tri thức và kiểm tra xung đột giữa DL và luật để bật cờ `needs_human_review`.
-4. **`KGRAGAgent`**: Kết hợp truy vấn đồ thị Neo4j Desktop (seed + lân cận 1 bước) với tìm kiếm tương đồng TF-IDF/Cosine; tự động dự phòng sang `LocalGraphStore` (NetworkX) khi mất kết nối Neo4j.
-5. **`ExplanationAgent`**: Tổng hợp đầu ra DL, Rule và bằng chứng KG thành giải thích tiếng Việt có trích dẫn `[S1]`, `[S2]`, `[S3]`, hiển thị cảnh báo đỏ khi có xung đột và khẳng định không tự kê đơn thuốc.
-6. **`MonitoringAgent`**: Đo thời gian thực thi từng tác tử (`duration_ms`) vào `trace` và ghi toàn bộ lịch sử phiên khám vào `logs/audit.jsonl`.
+### 3.2. Chuẩn hóa giao thức `AgentMessage` (`schemas.py`)
+Tất cả 7 tác tử giao tiếp qua lớp dữ liệu `AgentMessage` gồm đúng **6 trường** bắt buộc (`PROTOCOL_VERSION = "2.0"`):
+- `request_id` (`str`): Mã định danh duy nhất cho phiên đánh giá (UUID).
+- `agent` (`str`): Tên tác tử phát hành thông điệp.
+- `status` (`str`): Trạng thái thực thi (`"ok"`, `"warning"`, `"validation_error"`).
+- `payload` (`dict`): Dữ liệu đầu ra có cấu trúc, thuần JSON-serializable.
+- `evidence` (`list[dict]`): Danh sách bằng chứng, quy tắc hoặc trích dẫn đính kèm.
+- `version` (`str`): Phiên bản giao thức (`"2.0"`).
+
+### 3.3. Nhiệm vụ của 7 Agents trong `agents.py`
+1. **`PatientDataAgent`**: Gọi `validate_patient_data()` để xác thực miền sinh học 8 đặc trưng và phát hành `AgentMessage`.
+2. **`PredictionDLAgent`**: Nạp `models/mlp_calibrated.joblib` (có **cold-start safety**: tự gọi `train_and_save_model()` nếu chưa có file `.joblib`), suy luận xác suất hiệu chỉnh, áp dụng ngưỡng tối ưu CV (`0.33`), phân tầng nguy cơ (`LOW` < 0.35, `MODERATE` 0.35–0.65, `HIGH` > 0.65) và tính mức độ đóng góp từng chỉ số so với trung vị tập train (`feature_contributions`).
+3. **`RuleBasedAgent`**: Áp dụng bộ luật lâm sàng trên 8 đặc trưng, xuất `kb_ids` và kiểm tra mâu thuẫn DL–Rule để bật cờ `needs_human_review`.
+4. **`KGRAGAgent`**: Thực hiện Hybrid RAG kết hợp truy vấn đường đi đồ thị (Neo4j Cypher hoặc `LocalGraphStore` NetworkX) và mở rộng từ đồng nghĩa song ngữ Việt–Anh (`_expand_bilingual_query`) trước khi chấm điểm TF-IDF Cosine trên các node KG và tài liệu `kb/medical_docs/*.txt`.
+5. **`ExplanationAgent`**: Tổng hợp đóng góp đặc trưng DL, luật lâm sàng, đường đi đồ thị và trích đoạn tài liệu thành báo cáo tiếng Việt có trích dẫn `[S1]`, `[S2]`, `[S3]`, hiển thị cảnh báo đỏ khi có xung đột và khẳng định không tự kê đơn thuốc.
+6. **`MonitoringAgent`**: Sử dụng `threading.Lock()` ở mức class đảm bảo ghi nối an toàn đa luồng (`record_audit`) xuống `logs/audit.jsonl`, đồng bộ `trace` và `total_duration_ms` giữa log file và phản hồi API.
 7. **`CoordinatorAgent`**: Điều phối tuần tự quy trình và gắn khuyến nghị từ `RLSimulationAgent` vào khối `rl_simulation` tách biệt.
 
 ---
 
 ## CHƯƠNG 4. MÔ HÌNH HỌC SÂU HIỆU CHỈNH XÁC SUẤT & ĐỐI CHIẾU THỰC NGHIỆM
 
-### 4.1. Kiến trúc Pipeline và Huấn luyện (`train_model.py`)
+### 4.1. Kiến trúc Pipeline, Early Stopping và Threshold Tuning (`train_model.py`)
 Dữ liệu sau khi chuyển các giá trị `0`/ngoại lai bất hợp lý thành `NaN` được chia theo tỷ lệ **80/20 phân tầng (stratified)** với `random_state = 42`:
-- **Tập huấn luyện (`train`)**: **614 mẫu** (tỷ lệ dương tính: **34.85%**).
-- **Tập kiểm thử (`test`)**: **154 mẫu** (`Outcome=1`: **54 mẫu** [35.06%], `Outcome=0`: **100 mẫu** [64.94%]).
+- **Tập huấn luyện (`train`)**: **614 mẫu** (tỷ lệ dương tính: `34.85%`).
+- **Tập kiểm thử (`test`)**: **154 mẫu** (`Outcome=1`: **54 mẫu** [`35.06%`], `Outcome=0`: **100 mẫu** [`64.94%`]).
 
-Mô hình chính được đóng gói thành một `sklearn.pipeline.Pipeline` duy nhất và lưu tại `models/mlp_calibrated.joblib`:
-1. `SimpleImputer(strategy='median')`: Điền khuyết giá trị `NaN` bằng trung vị tính trên tập train (tránh rò rỉ dữ liệu test).
-2. `StandardScaler()`: Chuẩn hóa z-score về trung bình 0, phương sai 1 cho mạng nơ-ron và hồi quy.
-3. `CalibratedClassifierCV(MLPClassifier(hidden_layer_sizes=(64, 32, 16), max_iter=300, random_state=42), method='isotonic', cv=3)`: Hiệu chỉnh xác suất bằng hồi quy đơn điệu Isotonic qua kiểm định chéo 3-fold.
+Mô hình chính được đóng gói thành `sklearn.pipeline.Pipeline` (trên `scikit-learn 1.9.0`) và lưu tại `models/mlp_calibrated.joblib`:
+1. `SimpleImputer(strategy='median')`: Điền khuyết `NaN` bằng trung vị tập train (tránh rò rỉ dữ liệu test).
+2. `StandardScaler()`: Chuẩn hóa z-score cho mạng nơ-ron và hồi quy.
+3. `CalibratedClassifierCV(MLPClassifier(hidden_layer_sizes=(64, 32, 16), max_iter=1000, early_stopping=True, n_iter_no_change=15, validation_fraction=0.15, random_state=42), method='isotonic', cv=3)`: Bật `early_stopping=True` và tăng `max_iter=1000` giúp mạng hội tụ ổn định, **loại bỏ hoàn toàn `ConvergenceWarning`** và chống overfitting.
 
-*(Ghi chú thực nghiệm: khi huấn luyện ở giới hạn `max_iter=300` theo cấu hình chuẩn, `MLPClassifier` ghi nhận `ConvergenceWarning` tại 3 fold CV do mạng 3 tầng ẩn `(64, 32, 16)` chưa hội tụ hoàn toàn trong 300 vòng lặp.)*
+**Tối ưu ngưỡng phân loại (`tune_classification_threshold`):** Quét dải ngưỡng từ `0.10` đến `0.90` (bước `0.01`) qua **5-fold Out-Of-Fold CV** trên tập train (không chạm tập test), chọn ngưỡng tối ưu hóa `(F1, Recall)`:
+- **Ngưỡng tối ưu tìm được (`optimal_threshold`)**: **`0.33`** (`Validation F1 = 0.686508`, `Validation Recall = 0.808411`, `Validation Precision = 0.596552`, vượt trội so với ngưỡng mặc định `0.50` vốn chỉ đạt `F1 = 0.610256`, `Recall = 0.556075`).
+- Metadata đầy đủ (`optimal_threshold`, `test_metrics`, `trained_at_utc`, `sklearn_version`, `feature_medians`, `permutation_importance`) được lưu tại `models/model_meta.json`.
 
-### 4.2. Kết quả đối chiếu 3 mô hình trên cùng tập Test (`models/model_comparison.json`)
-Script `evaluate_models.py` đánh giá trực tiếp `MLP Calibrated` (nạp từ `models/mlp_calibrated.joblib`), `RandomForestClassifier` và `LogisticRegression` (cùng dùng `SimpleImputer(strategy='median')` $\rightarrow$ `StandardScaler()`) trên **154 mẫu test**:
+### 4.2. Độ quan trọng đặc trưng (Permutation Importance — `models/model_meta.json`)
+Đánh giá độ sụt giảm `ROC-AUC` trên tập test độc lập (`n = 154`, `n_repeats = 30`, `random_state = 42`):
 
-| Mô hình | ROC-AUC | F1-score | Recall | Precision | Brier Score |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **MLP Calibrated** | **0.804537** | **0.609524** | **0.592593** | **0.627451** | **0.170534** |
-| **RandomForestClassifier** | 0.818056 | 0.653465 | 0.611111 | 0.702128 | 0.163164 |
-| **LogisticRegression** | 0.812963 | 0.545455 | 0.500000 | 0.600000 | 0.175420 |
+| Hạng | Đặc trưng | Importance Mean (`ROC-AUC`) | Std | Trung vị tập train (`median`) |
+| :-: | :--- | ---: | ---: | ---: |
+| 1 | `Glucose` | `+0.118262` | `0.025994` | `117.0` |
+| 2 | `BMI` | `+0.036494` | `0.015188` | `32.4` |
+| 3 | `Age` | `+0.026549` | `0.007119` | `29.0` |
+| 4 | `DiabetesPedigreeFunction` | `+0.024985` | `0.010154` | `0.3825` |
+| 5 | `Pregnancies` | `+0.019633` | `0.008902` | `3.0` |
+| 6 | `Insulin` | `+0.011040` | `0.008669` | `125.0` |
+| 7 | `SkinThickness` | `+0.010389` | `0.006380` | `29.0` |
+| 8 | `BloodPressure` | `+0.001395` | `0.004193` | `72.0` |
+
+### 4.3. Kết quả đối chiếu 3 mô hình trên cùng tập Test (`models/model_comparison.json`)
+Script `evaluate_models.py` đánh giá 3 mô hình trên **154 mẫu test** với ngưỡng tối ưu OOF CV của từng mô hình:
+
+| Mô hình | Ngưỡng tối ưu | ROC-AUC | F1-score | Recall | Precision | Brier Score |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: |
+| **MLP Calibrated** | **`0.33`** | `0.816111` | **`0.691176`** | **`0.870370`** | `0.573171` | `0.169394` |
+| **RandomForestClassifier** | `0.44` | **`0.818056`** | `0.642857` | `0.666667` | **`0.620690`** | **`0.163164`** |
+| **LogisticRegression** | `0.41` | `0.812963` | `0.592593` | `0.592593` | `0.592593` | `0.175420` |
 
 **Nhận xét thực nghiệm:**
-- Trên bộ dữ liệu 768 mẫu (614 mẫu train), `MLP Calibrated` đạt **ROC-AUC = 0.8045**, **F1-score = 0.6095**, **Recall = 0.5926** (cao hơn đáng kể so với `LogisticRegression` với Recall = 0.5000, F1 = 0.5455) và **Brier Score = 0.1705** (hiệu chỉnh xác suất tốt hơn `LogisticRegression` với 0.1754).
-- `RandomForestClassifier` đạt điểm số tổng thể nhỉnh hơn trên dữ liệu dạng bảng kích thước nhỏ này (`ROC-AUC = 0.8181`, `F1 = 0.6535`, `Brier Score = 0.1632`). Điều này cho thấy việc giữ `RuleBasedAgent` song hành với `MLP Calibrated` để bắt các ca bất thường đơn biến (như đường huyết cao đơn độc) là hết sức cần thiết.
+- Nhờ `early_stopping=True` và tối ưu ngưỡng OOF CV (`0.33`), **`MLP Calibrated`** đạt **F1-score cao nhất (`0.6912`)** và **Recall cao nhất (`87.04%`)** (so với `0.5905` F1 và `57.41%` Recall nếu giữ ngưỡng mặc định `0.50`), rất phù hợp cho bài toán sàng lọc y khoa ưu tiên hạn chế bỏ sót ca bệnh.
+- `RandomForestClassifier` đạt `ROC-AUC` (`0.8181`) và `Brier Score` (`0.1632`) nhỉnh hơn nhẹ trên dữ liệu bảng cỡ nhỏ, trong khi `MLP Calibrated` giữ hiệu chỉnh xác suất tốt (`Brier Score = 0.1694`, tốt hơn `LogisticRegression` `0.1754`).
 
 ---
 
-## CHƯƠNG 5. ĐỒ THỊ TRI THỨC Y KHOA & CƠ CHẾ RAG HYBRID
+## CHƯƠNG 5. ĐỒ THỊ TRI THỨC Y KHOA & CƠ CHẾ HYBRID RAG
 
 ### 5.1. Cấu trúc Đồ thị Tri thức (`kb/kb_data.py`)
 Knowledge Graph y khoa được xây dựng với **49 thực thể (nodes)** và **55 quan hệ có hướng (relations)** bao phủ toàn diện 8 đặc trưng đầu vào và các biến chứng liên quan:
+- **Phân bố 49 thực thể theo 6 nhóm (`label`):** `Condition` (`8`), `Biomarker` (`10`), `RiskFactor` (`8`), `Complication` (`8`), `Intervention` (`10`), `Guideline` (`5`).
+- **Phân bố 49 thực thể theo 3 nguồn trích dẫn chuẩn (`source_id`):** `[S1]` Bộ Y tế VN (`16`), `[S2]` ADA Standards of Care (`22`), `[S3]` WHO (`11`).
+- **Phân bố 55 quan hệ có hướng theo 5 loại:** `INCREASES_RISK_OF` (`14`), `MANAGED_BY` (`12`), `INDICATES` (`10`), `CAUSES` (`10`), `RECOMMENDED_FOR` (`9`).
 
-- **Phân bố 49 thực thể theo 6 nhóm (`label`):**
-  - `Condition`: **8** nodes (ĐTĐ típ 2, Tiền đái tháo đường, ĐTĐ thai kỳ, Hội chứng chuyển hóa, Kháng insulin, Tăng huyết áp, Béo phì, Hạ đường huyết).
-  - `Biomarker`: **10** nodes (Glucose bình thường/IFG/ĐTĐ/nặng, Huyết áp tâm trương tăng/cận ngưỡng, Insulin tăng/giảm, SkinThickness tăng, BMI tăng).
-  - `RiskFactor`: **8** nodes (Thừa cân, Béo phì, DPF di truyền cao/trung bình, Mang thai nhiều lần, Tuổi $\ge$ 45, Mỡ dưới da/ít vận động, Nguy cơ GDM).
-  - `Complication`: **8** nodes (Tim mạch CVD, Thận ĐTĐ, Võng mạc ĐTĐ, Thần kinh ngoại biên, Bàn chân ĐTĐ, Vi mạch toàn thân, DKA/HHS, Tiền sản giật).
-  - `Intervention`: **10** nodes (Dinh dưỡng MNT, Vận động $\ge$ 150 phút/tuần, Giảm 5–7% cân nặng, Theo dõi đường huyết/HbA1c, Kiểm soát huyết áp/giảm muối, Tầm soát biến chứng, Khám chuyên khoa, Giáo dục DSMES, Đánh giá thuốc bởi bác sĩ, Sàng lọc thai kỳ).
-  - `Guideline`: **5** nodes (QĐ 5481/QĐ-BYT, ADA Chẩn đoán, ADA Lối sống, WHO PEN, ADA/WHO Tim mạch–Huyết áp).
-- **Phân bố 49 thực thể theo 3 nguồn trích dẫn chuẩn (`source_id`):**
-  - `[S1]` Hướng dẫn Bộ Y tế Việt Nam (QĐ 5481/QĐ-BYT): **16** nodes.
-  - `[S2]` Tiêu chuẩn ADA Standards of Care: **22** nodes.
-  - `[S3]` Khuyến cáo WHO: **11** nodes.
-- **Phân bố 55 quan hệ có hướng theo 5 loại:**
-  - `INCREASES_RISK_OF`: **14** quan hệ.
-  - `MANAGED_BY`: **12** quan hệ.
-  - `INDICATES`: **10** quan hệ.
-  - `CAUSES`: **10** quan hệ.
-  - `RECOMMENDED_FOR`: **9** quan hệ.
+### 5.2. Xuất Cypher, Tối ưu Neo4j & Circuit Breaker Fallback (`kb/load_kb.py`)
+- `kb/build_cypher.py` xuất toàn bộ 49 nodes và 55 relations ra `kb/DB_diabet.cypher` dưới nhãn `:KBEntity:<Category>` với ràng buộc duy nhất `kb_entity_id`.
+- `kb/load_kb.py` nạp dữ liệu lên Neo4j Desktop (`NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`).
+- **Tối ưu truy vấn Neo4j (giảm 50% số truy vấn mỗi request):**
+  1. Cache toàn bộ 49 nodes trong `self._cached_all_nodes` và lọc `seed_nodes` trực tiếp trong RAM thay vì gửi query `WHERE n.id IN $ids`.
+  2. Xây dựng các chuỗi đường đi 1-hop (`NodeA -[REL]-> NodeB`) trực tiếp bằng Python từ kết quả `rel_records` thay vì chạy query `path_records_1hop` riêng.
+  3. Chỉ giữ lại đúng **2 truy vấn Cypher trên mỗi request** (`rel_records` 1-hop và `path_records_2hop` 2-hop).
+- **Circuit Breaker & `LocalGraphStore` (`NetworkX`):** Khi Neo4j ngắt kết nối hoặc timeout (`1.5s`), `KnowledgeGraphClient` tự động chuyển sang `LocalGraphStore` (`storage_mode = "local_fallback"`) và kích hoạt cửa sổ cooldown `30.0s` để các request kế tiếp đạt độ trễ mili-giây thay vì chờ TCP timeout lặp lại.
 
-### 5.2. Xuất Cypher, Nạp Neo4j Desktop & Dự phòng `LocalGraphStore`
-- `kb/build_cypher.py` tạo file `kb/DB_diabet.cypher` chứa ràng buộc duy nhất `kb_entity_id` trên `:KBEntity` và 49 lệnh `MERGE` node + 55 lệnh `MERGE` quan hệ.
-- `kb/load_kb.py` kết nối tới Neo4j Desktop theo cấu hình `config.py` (`NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`), nạp đủ **49 nodes** và **55 relations** lên cơ sở dữ liệu đồ thị.
-- Lớp `LocalGraphStore` sử dụng `networkx.DiGraph` nạp sẵn 49 nodes & 55 relations trong RAM. Lớp `KnowledgeGraphClient` tự động chuyển về `storage_mode = "local_fallback"` nếu Neo4j Desktop chưa bật hoặc mất kết nối, bảo đảm dịch vụ không bị gián đoạn.
+### 5.3. Truy xuất lai Hybrid RAG & Mở rộng từ đồng nghĩa song ngữ (`KGRAGAgent`)
+Ví dụ 2 truy vấn Cypher chuẩn trên nhãn `:KBEntity` được `KnowledgeGraphClient` sử dụng cho mỗi phiên đánh giá:
 
-### 5.3. Truy xuất lai Hybrid RAG (`KGRAGAgent`)
-1. **Truy xuất đồ thị (Graph Traversal):** Từ danh sách `kb_ids` do `RuleBasedAgent` sinh ra, truy vấn các nút gốc (`graph_seed`) và mở rộng lân cận **1 bước** (`graph_1hop`) theo cả chiều ra và chiều vào để lấy thêm biến chứng, can thiệp và hướng dẫn liên quan.
-2. **Truy xuất ngữ nghĩa (TF-IDF + Cosine Similarity):** Vector hóa văn bản mô tả toàn bộ 49 nodes bằng `TfidfVectorizer(ngram_range=(1, 2))` và tính độ tương đồng cosine với truy vấn kết hợp từ câu hỏi người dùng + thông điệp các luật kích hoạt.
-3. **Hợp nhất & Xếp hạng:** Kết hợp điểm thưởng cấu trúc đồ thị (`+1.0` cho seed, `+0.5` cho lân cận 1 bước, `+0.25` cho top TF-IDF) với `cosine_similarity`, giữ tối đa `top_k = 8` bằng chứng kèm đầy đủ `source_id` (`S1`/`S2`/`S3`) và `citation`.
+```cypher
+// Truy vấn 1: Lấy lân cận 1 bước và dựng đường đi 1-hop trong Python
+MATCH (s:KBEntity)-[r]->(m:KBEntity)
+WHERE s.id IN $ids OR m.id IN $ids
+RETURN s {.id, .label, .name, .description, .source_id, .citation} AS start_node,
+       type(r) AS rel_type, r.description AS rel_desc,
+       m {.id, .label, .name, .description, .source_id, .citation} AS end_node;
+
+// Truy vấn 2: Mở rộng đường đi suy luận 2 bước
+MATCH (a:KBEntity)-[r1]->(b:KBEntity)-[r2]->(c:KBEntity)
+WHERE a.id IN $ids AND a.id <> c.id
+RETURN a.id AS aid, a.name AS aname, a.source_id AS asrc, type(r1) AS r1type,
+       b.id AS bid, b.name AS bname, b.source_id AS bsrc, type(r2) AS r2type,
+       c.id AS cid, c.name AS cname, c.source_id AS csrc
+LIMIT 15;
+```
+
+Quy trình Hybrid RAG của `KGRAGAgent` kết hợp:
+1. **Đồ thị tri thức:** Đường đi suy luận 1–2 bước (`NodeA -[REL1]-> NodeB -[REL2]-> NodeC`) và xếp hạng nút gốc (`+1.0`), lân cận 1 bước (`+0.5`), TF-IDF Cosine (`+0.25`).
+2. **Mở rộng song ngữ Việt–Anh (`_expand_bilingual_query`) & Tài liệu văn bản (`kb/medical_docs/`):** Ánh xạ các thuật ngữ tiếng Việt (như `"thận"`, `"võng mạc"`, `"mắt"`, `"tim mạch"`, `"béo phì"`, `"dinh dưỡng"`, `"vận động"`, ...) sang từ khóa y khoa tiếng Anh tương ứng trước khi tính TF-IDF Cosine trên các node KG và 3 tệp tài liệu (`S1_byt_vn.txt`, `S2_ada_care.txt`, `S3_who_guidelines.txt`).
 
 ---
 
 ## CHƯƠNG 6. BỘ LUẬT LÂM SÀNG, PHÁT HIỆN MÂU THUẪN & GIẢI THÍCH AN TOÀN
 
 ### 6.1. Bộ luật lâm sàng ADA/WHO trên 8 đặc trưng (`RuleBasedAgent`)
-- **`Glucose`**: $\ge 160$ mg/dL (`HIGH` — tăng đường huyết nặng), $126$–$159$ mg/dL (`HIGH` — ngưỡng đái tháo đường), $100$–$125$ mg/dL (`MODERATE` — tiền đái tháo đường IFG), $< 70$ mg/dL (`MODERATE` — hạ đường huyết), $70$–$99$ mg/dL (`LOW` — bình thường).
-- **`BMI`**: $\ge 30$ kg/m² (`HIGH` — béo phì), $25$–$29.9$ kg/m² (`MODERATE` — thừa cân).
-- **`BloodPressure`**: $\ge 90$ mmHg (`HIGH` — tăng huyết áp tâm trương), $80$–$89$ mmHg (`MODERATE` — cận ngưỡng).
-- **`Insulin`**: $\ge 150$ mu U/mL (`MODERATE` — gợi ý kháng insulin), $< 30$ mu U/mL khi `Glucose >= 126` (`HIGH` — gợi ý suy giảm tiết insulin).
-- **`SkinThickness`**: $\ge 35$ mm (`MODERATE` — tích tụ mỡ dưới da cao).
-- **`DiabetesPedigreeFunction`**: $\ge 0.8$ (`MODERATE` — nguy cơ di truyền cao), $0.5$–$0.79$ (`LOW` — tiền sử gia đình trung bình).
-- **`Pregnancies`**: $\ge 4$ lần (`MODERATE` — yếu tố nguy cơ đái tháo đường thai kỳ/hậu sản).
-- **`Age`**: $\ge 45$ tuổi (`MODERATE` — nhóm tuổi khuyến cáo tầm soát định kỳ).
+- **`Glucose`**: $\ge 160$ mg/dL (`HIGH`), $126$–$159$ mg/dL (`HIGH`), $100$–$125$ mg/dL (`MODERATE`), $< 70$ mg/dL (`MODERATE`), $70$–$99$ mg/dL (`LOW`).
+- **`BMI`**: $\ge 30$ kg/m² (`HIGH`), $25$–$29.9$ kg/m² (`MODERATE`).
+- **`BloodPressure`**: $\ge 90$ mmHg (`HIGH`), $80$–$89$ mmHg (`MODERATE`).
+- **`Insulin`**: $\ge 150$ mu U/mL (`MODERATE` — kháng insulin), $< 30$ mu U/mL khi `Glucose >= 126` (`HIGH` — suy giảm tế bào beta).
+- **`SkinThickness`**: $\ge 35$ mm (`MODERATE`).
+- **`DiabetesPedigreeFunction`**: $\ge 0.8$ (`MODERATE`), $0.5$–$0.79$ (`LOW`).
+- **`Pregnancies`**: $\ge 4$ lần (`MODERATE` — nguy cơ GDM/hậu sản).
+- **`Age`**: $\ge 45$ tuổi (`MODERATE`).
 
 ### 6.2. Cơ chế phát hiện mâu thuẫn DL–Rule (`needs_human_review`)
-Cờ `needs_human_review = True` được bật kèm lý do chi tiết (`conflict_reasons`) trong các tình huống:
+Cờ `needs_human_review = True` được kích hoạt kèm lý do chi tiết (`conflict_reasons`) khi:
 1. `Glucose >= 140` mg/dL (hoặc `>= 126` mg/dL) nhưng xác suất DL `< 0.35` (`LOW`).
-2. `Glucose < 100` mg/dL và `BMI < 25` kg/m² nhưng xác suất DL `> 0.65` (`HIGH`).
+2. `Glucose < 100` mg/dL và `BMI < 25` kg/m² nhưng xác suất DL `> 0.65` (`HIGH` — mâu thuẫn dương tính giả).
 3. Phân tầng giữa `rule_risk_tier` và DL `risk_tier` chênh lệch 2 bậc (`LOW` vs `HIGH`).
 
 ### 6.3. Tổng hợp giải thích có trích dẫn (`ExplanationAgent`)
-Mọi báo cáo tiếng Việt đều gồm:
-- Tóm tắt đối chiếu DL & Luật lâm sàng.
-- **Khối cảnh báo đỏ** (`human_review_alert`) nếu `needs_human_review = True`.
-- Luận điểm phân tích chỉ số, bằng chứng KG và định hướng theo dõi lối sống kèm trích dẫn `[S1]`, `[S2]`, `[S3]`.
-- Giải đáp trực tiếp câu hỏi tùy chọn của người dùng (nếu có).
-- Khẳng định **hệ thống tuyệt đối không tự ý kê đơn thuốc**.
+Mọi báo cáo tiếng Việt tổng hợp đóng góp chỉ số DL (`feature_contributions`), luật lâm sàng, đường đi đồ thị và trích đoạn tài liệu RAG với trích dẫn bắt buộc `[S1]`, `[S2]`, `[S3]`, khối cảnh báo đỏ khi `needs_human_review = True`, và tuyên bố **tuyệt đối không tự ý kê đơn thuốc**.
 
 ---
 
 ## CHƯƠNG 7. TÁC TỬ HỌC TĂNG CƯỜNG MÔ PHỎNG TÁCH BIỆT
 
 ### 7.1. Không gian trạng thái, hành động & huấn luyện (`rl_agent.py`)
-`RLSimulationAgent` hoạt động **tách biệt hoàn toàn khỏi luồng chẩn đoán**, chỉ hỗ trợ gợi ý nhắc lịch tái khám và giáo dục sức khỏe:
-- **9 trạng thái (`STATES`)**: Tổ hợp 3 mức nguy cơ (`LOW`, `MODERATE`, `HIGH`) $\times$ 3 mức độ tuân thủ (`GOOD`, `AVERAGE`, `POOR`).
-- **5 hành động (`ACTIONS`)**:
-  1. `ROUTINE_EDUCATION_3M`: Nhắc tái khám định kỳ 3–6 tháng + giáo dục phòng ngừa.
-  2. `LIFESTYLE_COACHING_1M`: Nhắc tái khám sau 1 tháng + dinh dưỡng & vận động 150 phút/tuần.
-  3. `BIWEEKLY_CHECKIN_GLUCOSE`: Nhắc tự theo dõi đường huyết & huyết áp 2 tuần/lần.
-  4. `WEEKLY_ADHERENCE_NUDGE`: Nhắc tuân thủ hàng tuần + giáo dục tự quản lý DSMES.
-  5. `PRIORITY_SPECIALIST_REMINDER`: Nhắc ưu tiên đặt lịch khám chuyên khoa Nội tiết trong 7 ngày.
-- **Siêu tham số huấn luyện:** Tabular Q-Learning với $\alpha = 0.15$, $\gamma = 0.9$, $\epsilon$ giảm dần từ $1.0$ xuống $0.05$, `2.000` episodes (`10` bước/episode), `seed = 42`.
+`RLSimulationAgent` hoạt động **tách biệt hoàn toàn khỏi luồng chẩn đoán**, sử dụng Tabular Q-Learning ($\alpha = 0.15$, $\gamma = 0.9$, $\epsilon: 1.0 \rightarrow 0.05$, `2,000` episodes $\times$ `10` bước, `seed = 42`) trên **9 trạng thái** (`LOW`/`MODERATE`/`HIGH` $\times$ `GOOD`/`AVERAGE`/`POOR`) và **5 hành động** nhắc tái khám / giáo dục sức khỏe.
 
 ### 7.2. Kết quả huấn luyện thực tế (`models/q_table.json`)
-- **Phần thưởng trung bình mỗi episode (`Mean Episode Reward`)**: **`78.7756`** sau 2.000 episodes.
-- **Chính sách tối ưu học được cho 9 trạng thái:**
+- **Phần thưởng trung bình mỗi episode (`Mean Episode Reward`)**: **`78.7756`** sau 2,000 episodes.
 
 | Trạng thái (`Risk\|Adherence`) | Hành động tối ưu (`learned_policy`) | Q-value tối ưu |
 | :--- | :--- | ---: |
@@ -208,49 +227,70 @@ Mọi báo cáo tiếng Việt đều gồm:
 
 ---
 
-## CHƯƠNG 8. TRIỂN KHAI HỆ THỐNG, GIÁM SÁT & KIỂM THỬ TỰ ĐỘNG
+## CHƯƠNG 8. TRIỂN KHAI HỆ THỐNG, BENCHMARK 50 BỆNH ÁN & KIỂM THỬ TỰ ĐỘNG
 
-### 8.1. Ứng dụng Web Flask & Giao diện 5 khối (`app.py`, `templates/index.html`)
-- Backend Flask cung cấp 3 route: `GET /`, `POST /api/assess` (trả HTTP `200` khi hợp lệ hoặc HTTP `400` khi lỗi validation), và `GET /api/audit` (đọc nhật ký `logs/audit.jsonl`).
-- Giao diện hỗ trợ **Dark/Light mode**, **3 nút điền ca mẫu nhanh** và hiển thị tách bạch 5 khối: (1) Dự đoán DL, (2) Luật lâm sàng & cảnh báo `needs_human_review`, (3) Bằng chứng KG kèm `Neo4j Desktop` / `Local Fallback`, (4) Giải thích tiếng Việt có `[S1]`/`[S2]`/`[S3]`, (5) Khuyến nghị RL mô phỏng tách biệt + bảng `trace` độ trễ từng agent (ms).
+### 8.1. Ứng dụng Web Flask (`app.py`, `templates/index.html`)
+- Backend Flask cung cấp 4 route: `GET /`, `POST /api/assess` (chuẩn hóa `adherence_level`, bọc `try...except` trả HTTP `500` nếu lỗi nội bộ, HTTP `400` nếu lỗi validation), `GET /api/audit` (dùng `collections.deque(maxlen=limit)` đọc theo dòng tránh tốn RAM), và `GET /api/metrics` (đọc trực tiếp `model_comparison.json`, `model_meta.json`, `mas_benchmark.json`).
+- Giao diện hỗ trợ **Dark/Light mode**, **3 nút điền ca mẫu nhanh**, biểu đồ **đóng góp từng chỉ số**, **Graph Reasoning Paths**, trích đoạn tài liệu `kb/medical_docs/`, nút xem **Raw Agent Messages (JSON)** và bảng **Hiệu năng Hệ thống & So sánh Mô hình**.
 
-### 8.2. Kết quả chạy thực nghiệm 3 ca mẫu qua `CoordinatorAgent` (Neo4j đang bật)
+### 8.2. Kết quả chạy thực nghiệm 3 ca mẫu & Benchmark 50 bệnh án (`models/mas_benchmark.json`)
+Kết quả 3 ca mẫu qua `CoordinatorAgent` (trên mô hình mới `early_stopping=True` ở trạng thái fallback cục bộ):
 
 | Kịch bản kiểm tra | Xác suất DL | Tầng DL | Tầng Rule | `needs_human_review` | `storage_mode` | Hành động RL | Tổng độ trễ |
 | :--- | ---: | :---: | :---: | :---: | :---: | :--- | ---: |
-| **Ca nguy cơ thấp** (`Glucose=88, BMI=21.5, Age=24, GOOD`) | `3.91%` | `LOW` | `LOW` | `False` | `neo4j` | `ROUTINE_EDUCATION_3M` | `2460.79 ms` |
-| **Ca nguy cơ cao** (`Glucose=192, BMI=37.8, Age=50, POOR`) | `73.21%` | `HIGH` | `HIGH` | `False` | `neo4j` | `PRIORITY_SPECIALIST_REMINDER` | `2156.63 ms` |
-| **Ca mâu thuẫn** (`Glucose=165, BMI=18.5, Age=21, AVERAGE`) | `12.47%` | `LOW` | `HIGH` | **`True`** | `neo4j` | `PRIORITY_SPECIALIST_REMINDER` | `2113.80 ms` |
+| **Ca nguy cơ thấp** (`Glucose=88, BMI=21.5, Age=24, GOOD`) | `0.00%` | `LOW` | `LOW` | `False` | `local_fallback` | `ROUTINE_EDUCATION_3M` | `3350.680 ms` *(cold probe + load)* |
+| **Ca nguy cơ cao** (`Glucose=192, BMI=37.8, Age=50, POOR`) | `85.75%` | `HIGH` | `HIGH` | `False` | `local_fallback` | `PRIORITY_SPECIALIST_REMINDER` | `27.656 ms` |
+| **Ca mâu thuẫn** (`Glucose=165, BMI=18.5, Age=21, AVERAGE`) | `5.92%` | `LOW` | `HIGH` | **`True`** | `local_fallback` | `PRIORITY_SPECIALIST_REMINDER` | `24.099 ms` |
 
-*(Trong cả 3 lượt chạy, `RuleBasedAgent`, `ExplanationAgent`, `RLSimulationAgent` và `MonitoringAgent` đều xử lý dưới `0.2 ms`; phần lớn độ trễ ~2.1 giây nằm ở bước `KGRAGAgent` khởi tạo kết nối và truy vấn Cypher tới Neo4j Desktop cục bộ.)*
+Kết quả benchmark toàn hệ thống 7 Agents trên **50 mẫu bệnh án hợp lệ phân tầng** từ `data/diabetes_dataset.csv` (`python evaluate_mas.py`):
+- **Tỷ lệ thành công:** **`50/50 (100.0%)`** (`17` mẫu dương tính, `33` mẫu âm tính).
+- **Chế độ KG ghi nhận:** `local_fallback: 50` (do Neo4j Desktop chưa khởi động tại thời điểm benchmark; khi Neo4j Desktop bật ở lần chạy trước với driver pooling, 50/50 lượt đều dùng `neo4j` với độ trễ tổng trung bình `122.133 ms`, trung vị `50.178 ms`, P95 `139.754 ms`, riêng `KGRAGAgent` trung bình `103.980 ms`).
+- **Độ trễ tổng toàn hệ thống (lần benchmark tối ưu mới nhất):**
+  - Trung bình (`Avg`): **`88.964 ms`** | Trung vị (`Median`): **`23.826 ms`** | **`P95`: `28.634 ms`**
+- **Độ trễ trung bình từng Agent (ms):**
+
+| Agent | Độ trễ trung bình (`ms`) |
+| :--- | ---: |
+| `PatientDataAgent` | `0.061 ms` |
+| `PredictionDLAgent` | `21.447 ms` |
+| `RuleBasedAgent` | `0.044 ms` |
+| `KGRAGAgent` | `67.137 ms` |
+| `ExplanationAgent` | `0.126 ms` |
+| `RLSimulationAgent` | `0.024 ms` |
+| `MonitoringAgent` | `0.016 ms` |
+
+- **Tỷ lệ kích hoạt `needs_human_review`:** **`4/50 (8.0%)`**.
+- **Độ phủ trích dẫn nguồn chuẩn (`[S1]`–`[S3]`):** **`50/50 (100.0%)`** (`S1`: `49`, `S2`: `50`, `S3`: `47`; trung bình `8` KG nodes, `9.6` graph paths và `3` đoạn tài liệu mỗi ca).
+- **Chỉ số DL trên 50 mẫu benchmark (ngưỡng `0.33`):** `ROC-AUC = 0.871658`, `F1 = 0.731707`, `Recall = 0.882353`.
 
 ### 8.3. Kết quả kiểm thử tự động (`python -m pytest -v`)
-Toàn bộ **8/8 test cases** trong `tests/` đều đạt trạng thái **PASSED** (`8 passed in 12.82s`):
+Toàn bộ **11/11 test cases** đều đạt trạng thái **PASSED** (`11 passed in 20.26s`):
 - **`tests/test_features.py` (4/4 PASSED):**
-  1. `test_dataset_schema_and_no_leakage`: Xác nhận schema `(768, 9)` và loại bỏ triệt để cột nhãn/rò rỉ (`Outcome`, `diabetes_stage`, `diabetes_risk_score`).
-  2. `test_sanitize_biological_outliers_converts_invalid_zeros_to_nan`: Xác nhận giữ nguyên `Pregnancies=0` và chuyển `0` bất hợp lý thành `NaN`.
-  3. `test_validate_patient_data_valid_and_invalid_cases`: Kiểm tra trường hợp hợp lệ và chặn lỗi kiểu/khoảng sinh học.
-  4. `test_trained_artifacts_exist_and_predict`: Xác nhận tồn tại `models/mlp_calibrated.joblib`, `models/model_comparison.json` và suy luận xác suất hợp lệ.
-- **`tests/test_mas.py` (4/4 PASSED):**
-  1. `test_1_invalid_biological_range_or_missing_field_blocked`: Chặn `BMI = 500` hoặc thiếu trường bắt buộc (`CoordinatorAgent` và `POST /api/assess` trả HTTP `400`).
-  2. `test_2_dl_rule_conflict_triggers_human_review`: Ca mâu thuẫn (`Glucose = 165`, các chỉ số khác thấp $\rightarrow$ DL `< 35%`) kích hoạt `needs_human_review = True` và cảnh báo đỏ.
-  3. `test_3_kg_retrieval_always_returns_valid_sources`: Kiểm chứng cả chế độ `neo4j` và chế độ ép `local_fallback` đều trả về bằng chứng có `source_id` thuộc `{'S1', 'S2', 'S3'}`.
-  4. `test_4_coordinator_end_to_end_and_audit_log`: Chạy end-to-end thành công qua 7 agents, sinh giải thích có trích dẫn & miễn trừ kê đơn, ghi thêm 1 dòng JSON hợp lệ vào `logs/audit.jsonl` và xác minh qua `GET /api/audit`.
+  1. `test_dataset_schema_and_no_leakage`: Kiểm tra schema `(768, 9)` và loại bỏ cột nhãn/rò rỉ.
+  2. `test_sanitize_biological_outliers_converts_invalid_zeros_to_nan`: Giữ `Pregnancies=0`, chuyển `0` bất hợp lý thành `NaN`.
+  3. `test_validate_patient_data_valid_and_invalid_cases`: Xác thực ca hợp lệ và chặn sai kiểu/khoảng sinh học.
+  4. `test_trained_artifacts_exist_and_predict`: Xác nhận tồn tại artifacts và suy luận xác suất hợp lệ.
+- **`tests/test_mas.py` (7/7 PASSED):**
+  1. `test_1_invalid_biological_range_or_missing_field_blocked`: Chặn `BMI = 500` hoặc thiếu trường (`CoordinatorAgent` + `POST /api/assess` HTTP `400`).
+  2. `test_2_dl_rule_conflict_triggers_human_review`: Ca mâu thuẫn (`Glucose = 165` nhưng DL thấp) bật `needs_human_review = True`.
+  3. `test_3_kg_retrieval_always_returns_valid_sources_paths_and_docs`: Hybrid RAG trả về KG evidences, `graph_paths`, `doc_passages` thuộc `{'S1', 'S2', 'S3'}`.
+  4. `test_4_coordinator_end_to_end_protocol_and_audit_log`: Kiểm tra 8 `AgentMessage` 6 trường, đồng bộ `trace` & `total_duration_ms` giữa kết quả trả về và `logs/audit.jsonl`, và route Flask.
+  5. `test_false_positive_conflict_triggers_human_review`: Kiểm tra nhánh mâu thuẫn dương tính giả (`Glucose < 100`, `BMI < 25`, DL giả lập `0.78 > 0.65`) bật `needs_human_review = True`.
+  6. `test_kg_local_fallback_when_neo4j_unavailable`: Trỏ tới cổng không tồn tại (`bolt://127.0.0.1:19999`), xác nhận tự động fallback sang `local_fallback` vẫn trả về đủ `evidences`, `graph_paths` và nguồn `S1/S2/S3`.
+  7. `test_flask_api_endpoints`: Kiểm thử toàn diện `GET /`, `GET /api/metrics`, `GET /api/audit`, `POST /api/assess` (HTTP `200` và HTTP `400`).
 
 ---
 
 ## CHƯƠNG 9. KẾT LUẬN, HẠN CHẾ & HƯỚNG PHÁT TRIỂN
 
 ### 9.1. Kết luận
-Dự án `diabetes_mas_final` đã hiện thực hóa trọn vẹn kiến trúc **Project v2** trên bộ dữ liệu thực tế `data/diabetes_dataset.csv` (8 đặc trưng Pima Indians Diabetes), kết hợp thành công mô hình `MLP Calibrated` (`ROC-AUC = 0.8045`, `Brier Score = 0.1705`), hệ luật ADA/WHO có cơ chế phát hiện mâu thuẫn `needs_human_review`, Knowledge Graph **49 nodes / 55 relations** chạy trên Neo4j Desktop có fallback `NetworkX`, tác tử Q-Learning mô phỏng tách biệt (`Mean Episode Reward = 78.7756`), giao diện web Flask và bộ kiểm thử `pytest` **8/8 PASSED**.
+Dự án `diabetes_mas_final` đã hoàn thiện chuẩn mực kiến trúc **Project v2**: `MLP Calibrated` (`max_iter=1000`, `early_stopping=True`, zero `ConvergenceWarning`, ngưỡng tối ưu `0.33`, `ROC-AUC = 0.816111`, `F1 = 0.691176`, `Recall = 0.870370`), giao thức `AgentMessage` 6 trường thống nhất cho 7 Agents, tối ưu truy vấn Neo4j giảm 50% số câu lệnh Cypher kèm Circuit Breaker & `LocalGraphStore`, mở rộng song ngữ Việt–Anh trong Hybrid RAG, tác tử RL mô phỏng tách biệt (`Mean Episode Reward = 78.7756`), benchmark 50 bệnh án đạt `100.0%` độ phủ trích dẫn với độ trễ trung vị `23.826 ms`, và bộ kiểm thử `pytest` **11/11 PASSED**.
 
 ### 9.2. Hạn chế hiện tại
-1. **Quy mô và độ thiếu dữ liệu của tập Pima (768 mẫu):** Cột `Insulin` có 374/768 mẫu bằng `0` (48.7%) và `SkinThickness` có 227/768 mẫu bằng `0` (29.6%), đồng thời thiếu các xét nghiệm lâm sàng quan trọng hiện nay như `HbA1c` hay đường huyết đói chuẩn hóa.
-2. **Hội tụ MLP & Độ cạnh tranh với cây quyết định:** `MLPClassifier(64, 32, 16)` đạt `ConvergenceWarning` tại `max_iter=300` và có `ROC-AUC` (`0.8045`) thấp hơn nhẹ so với `RandomForestClassifier` (`0.8181`) trên dữ liệu bảng cỡ nhỏ.
-3. **Độ trễ kết nối Neo4j theo từng phiên:** `KnowledgeGraphClient` mở/đóng driver theo từng truy vấn khiến `KGRAGAgent` mất khoảng `2.1 giây` mỗi phiên trên Windows cục bộ.
-4. **Môi trường RL mô phỏng:** Q-table (`models/q_table.json`) được huấn luyện trên hàm thưởng mô phỏng hành vi tuân thủ chứ chưa hiệu chỉnh bằng dữ liệu theo dõi dọc thực tế của bệnh nhân.
+1. **Quy mô và độ thiếu dữ liệu của tập Pima (768 mẫu):** Cột `Insulin` có `374/768` mẫu bằng `0` (`48.7%`) và `SkinThickness` có `227/768` mẫu bằng `0` (`29.6%`), đồng thời thiếu `HbA1c` và đường huyết đói chuẩn hóa.
+2. **Độ trễ probe ban đầu khi Neo4j Desktop tắt:** Lượt gọi đầu tiên trước khi kích hoạt Circuit Breaker vẫn chịu một lần timeout TCP (~`1.5s`–`3.0s`) khi phân giải `localhost` (IPv6/IPv4) trước khi chuyển sang `LocalGraphStore`.
+3. **Môi trường RL mô phỏng:** Q-table (`models/q_table.json`) được huấn luyện trên hàm thưởng mô phỏng hành vi tuân thủ, chưa hiệu chỉnh trên dữ liệu theo dõi dọc thực tế của bệnh nhân.
 
 ### 9.3. Hướng phát triển tiếp theo
-- Tái sử dụng `GraphDatabase.driver` dạng connection pool (singleton) và cache ma trận TF-IDF để giảm độ trễ `KGRAGAgent` từ ~2.1 giây xuống dưới 50 ms.
-- Tăng `max_iter` hoặc bổ sung `early_stopping=True` cho `MLPClassifier`, đồng thời thử nghiệm kết hợp mô hình ensemble (`MLP Calibrated` + `RandomForest`) để nâng cao `ROC-AUC` và `Recall`.
-- Mở rộng bộ dữ liệu nội địa có thêm `HbA1c`, `LDL-C`, `eGFR` và mở rộng Knowledge Graph trên Neo4j kết hợp mô hình ngôn ngữ cục bộ/LLM có kiểm soát trích dẫn.
+- Thử nghiệm kết hợp mô hình ensemble (`MLP Calibrated` + `RandomForestClassifier`) và hiệu chỉnh ngưỡng đa lớp cho tiền đái tháo đường.
+- Mở rộng bộ dữ liệu nội địa bổ sung `HbA1c`, `LDL-C`, `eGFR` và kết nối mô hình ngôn ngữ lớn cục bộ có kiểm soát trích dẫn (`[S1]`–`[S3]`) theo chuẩn FHIR/HL7.

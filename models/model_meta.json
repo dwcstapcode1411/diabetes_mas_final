@@ -1,5 +1,7 @@
 {
   "model_path": "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\models\\mlp_calibrated.joblib",
+  "trained_at_utc": "2026-12-04T02:18:21.977686+00:00",
+  "sklearn_version": "1.9.0",
   "features": [
     "Pregnancies",
     "Glucose",
@@ -40,7 +42,7 @@
   },
   "optimal_threshold": 0.33,
   "threshold_tuning": {
-    "method": "5-fold OOF CV maximizing (F1, Recall) on train split",
+    "method": "5-fold OOF CV maximizing (F1, Recall) on train split [0.10..0.90]",
     "cv_folds": 5,
     "optimal_threshold": 0.33,
     "validation_f1": 0.686508,
@@ -49,6 +51,14 @@
     "default_0_5_f1": 0.610256,
     "default_0_5_recall": 0.556075,
     "default_0_5_precision": 0.676136
+  },
+  "test_metrics": {
+    "threshold_used": 0.33,
+    "roc_auc": 0.816111,
+    "f1": 0.691176,
+    "recall": 0.87037,
+    "precision": 0.573171,
+    "brier_score": 0.169394
   },
   "risk_tier_thresholds": {
     "LOW": "< 0.35",

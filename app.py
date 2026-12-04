@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +29,9 @@ def create_app(
     audit_log_path: str | Path | None = None,
 ) -> Flask:
     """Khởi tạo Flask app với các route /, /api/assess, /api/audit và /api/metrics."""
+    os.makedirs("logs", exist_ok=True)
+    os.makedirs(config.LOGS_DIR, exist_ok=True)
+
     app = Flask(
         __name__,
         template_folder=str(config.TEMPLATES_DIR),
@@ -37,6 +42,7 @@ def create_app(
         if audit_log_path
         else (config.LOGS_DIR / "audit.jsonl")
     )
+    os.makedirs(resolved_audit_path.parent, exist_ok=True)
     mas_coordinator = coordinator or CoordinatorAgent(
         audit_log_path=resolved_audit_path
     )
@@ -102,14 +108,26 @@ def create_app(
                 if key not in ("adherence_level", "question")
             }
 
-        adherence_level = str(payload.get("adherence_level", "AVERAGE"))
+        adherence_level = str(payload.get("adherence_level", "AVERAGE")).strip().upper()
         question = str(payload.get("question", "") or "")
 
-        result = mas_coordinator.assess(
-            patient_data=patient_input,
-            adherence_level=adherence_level,
-            question=question,
-        )
+        try:
+            result = mas_coordinator.assess(
+                patient_data=patient_input,
+                adherence_level=adherence_level,
+                question=question,
+            )
+        except Exception as exc:
+            return (
+                jsonify(
+                    {
+                        "status": "internal_error",
+                        "is_valid": False,
+                        "errors": [f"Lỗi hệ thống nội bộ: {exc}"],
+                    }
+                ),
+                500,
+            )
         status_code = 200 if result.get("is_valid") else 400
         return jsonify(result), status_code
 
@@ -125,13 +143,17 @@ def create_app(
         if not log_path.exists():
             return jsonify({"count": 0, "total_logged": 0, "records": []}), 200
 
-        lines = [
-            line.strip()
-            for line in log_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        tail_lines: deque[str] = deque(maxlen=limit)
+        total_logged = 0
+        with log_path.open("r", encoding="utf-8") as f:
+            for raw_line in f:
+                stripped = raw_line.strip()
+                if stripped:
+                    total_logged += 1
+                    tail_lines.append(stripped)
+
         records: list[dict[str, Any]] = []
-        for line in reversed(lines[-limit:]):
+        for line in reversed(tail_lines):
             try:
                 records.append(json.loads(line))
             except json.JSONDecodeError:
@@ -141,7 +163,7 @@ def create_app(
             jsonify(
                 {
                     "count": len(records),
-                    "total_logged": len(lines),
+                    "total_logged": total_logged,
                     "records": records,
                 }
             ),
@@ -159,4 +181,6 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    os.makedirs("logs", exist_ok=True)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)

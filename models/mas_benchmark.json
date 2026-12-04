@@ -5,22 +5,22 @@
   "positive_samples": 17,
   "negative_samples": 33,
   "storage_modes": {
-    "neo4j": 50
+    "local_fallback": 50
   },
   "latency_ms": {
-    "avg_total_ms": 122.133,
-    "median_total_ms": 50.178,
-    "p95_total_ms": 139.754,
-    "min_total_ms": 39.214,
-    "max_total_ms": 2828.658,
+    "avg_total_ms": 88.964,
+    "median_total_ms": 23.826,
+    "p95_total_ms": 28.634,
+    "min_total_ms": 20.933,
+    "max_total_ms": 3267.373,
     "agent_avg_ms": {
-      "PatientDataAgent": 0.05,
-      "PredictionDLAgent": 16.52,
-      "RuleBasedAgent": 0.035,
-      "KGRAGAgent": 103.98,
-      "ExplanationAgent": 0.101,
-      "RLSimulationAgent": 0.02,
-      "MonitoringAgent": 1.313
+      "PatientDataAgent": 0.061,
+      "PredictionDLAgent": 21.447,
+      "RuleBasedAgent": 0.044,
+      "KGRAGAgent": 67.137,
+      "ExplanationAgent": 0.126,
+      "RLSimulationAgent": 0.024,
+      "MonitoringAgent": 0.016
     }
   },
   "needs_human_review_count": 4,
@@ -28,7 +28,7 @@
   "citation_coverage_count": 50,
   "citation_coverage_rate": 1.0,
   "source_coverage_counts": {
-    "S1": 50,
+    "S1": 49,
     "S2": 50,
     "S3": 47
   },

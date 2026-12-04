@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -168,22 +170,38 @@ class LocalGraphStore:
 
 
 class KnowledgeGraphClient:
-    """Giao diện truy vấn KG thống nhất: ưu tiên Neo4j (tái sử dụng driver), tự động fallback."""
+    """Giao diện truy vấn KG thống nhất: ưu tiên Neo4j (tái sử dụng driver + circuit breaker)."""
 
     def __init__(
         self,
         uri: str | None = None,
         user: str | None = None,
         password: str | None = None,
-        connection_timeout: float = 3.0,
+        connection_timeout: float = 1.5,
+        fallback_cooldown_seconds: float = 30.0,
     ) -> None:
-        self.uri = uri or config.NEO4J_URI
-        self.user = user or config.NEO4J_USER
-        self.password = password or config.NEO4J_PASSWORD
+        env_uri = os.getenv("NEO4J_URI")
+        if uri is not None:
+            self.uri = uri
+        elif env_uri is not None:
+            self.uri = env_uri
+        elif os.getenv("RENDER") or os.getenv("SPACE_ID"):
+            # Trên môi trường Cloud chưa cấu hình NEO4J_URI -> dùng thẳng local_fallback
+            self.uri = ""
+        else:
+            self.uri = config.NEO4J_URI
+
+        self.user = user if user is not None else os.getenv("NEO4J_USER", config.NEO4J_USER)
+        self.password = (
+            password if password is not None else os.getenv("NEO4J_PASSWORD", config.NEO4J_PASSWORD)
+        )
         self.connection_timeout = connection_timeout
+        self.fallback_cooldown_seconds = fallback_cooldown_seconds
         self._local_store: LocalGraphStore | None = None
         self._driver: Any = None
         self._cached_all_nodes: list[dict[str, Any]] | None = None
+        self._neo4j_unavailable_until: float = 0.0
+        self._last_fallback_reason: str | None = None
 
     @property
     def local_store(self) -> LocalGraphStore:
@@ -215,34 +233,54 @@ class KnowledgeGraphClient:
     ) -> dict[str, Any]:
         """Lấy seed nodes, lân cận 1 bước, đường đi suy luận 1-2 bước từ Neo4j hoặc Local."""
         clean_seeds = list(dict.fromkeys(seed_ids))
+        now = time.monotonic()
+        uri_disabled = not str(self.uri or "").strip() or str(self.uri).strip().lower() in {
+            "none",
+            "disabled",
+            "local",
+        }
+        if uri_disabled or now < self._neo4j_unavailable_until:
+            seed_nodes = self.local_store.get_nodes_by_ids(clean_seeds)
+            neighbor_nodes, relations = self.local_store.get_1hop_neighborhood(clean_seeds)
+            graph_paths = self.local_store.get_reasoning_paths(clean_seeds, max_paths=10)
+            return {
+                "storage_mode": "local_fallback",
+                "fallback_reason": (
+                    "NEO4J_URI not configured on Cloud"
+                    if uri_disabled
+                    else (self._last_fallback_reason or "Neo4j fallback cooldown active")
+                ),
+                "seed_nodes": seed_nodes,
+                "neighbor_nodes": neighbor_nodes,
+                "relations": relations,
+                "graph_paths": graph_paths,
+                "all_nodes": self.local_store.get_all_nodes(),
+            }
+
         try:
             driver = self._get_driver()
             with driver.session() as session:
                 if self._cached_all_nodes is None:
-                    count_rec = session.run(
-                        "MATCH (n:KBEntity) RETURN count(n) AS total"
-                    ).single()
-                    if not count_rec or count_rec["total"] == 0:
-                        raise RuntimeError("Neo4j chưa có dữ liệu KBEntity.")
-
-                    self._cached_all_nodes = [
+                    cached_nodes = [
                         dict(rec["node"])
                         for rec in session.run(
                             "MATCH (n:KBEntity) "
                             "RETURN n {.id, .label, .name, .description, .source_id, .citation} AS node"
                         )
                     ]
+                    if not cached_nodes:
+                        raise RuntimeError("Neo4j chưa có dữ liệu KBEntity.")
+                    self._cached_all_nodes = cached_nodes
                 all_nodes = self._cached_all_nodes
 
+                # 1. Lọc seed_nodes trực tiếp từ RAM thay vì gửi thêm truy vấn Cypher
+                node_by_id = {n["id"]: n for n in all_nodes}
+                seed_nodes = [
+                    node_by_id[sid] for sid in clean_seeds if sid in node_by_id
+                ]
+
+                # 2. Chỉ gửi tối đa 2 truy vấn Cypher trên mỗi request (1-hop rel_records + 2-hop paths)
                 if clean_seeds:
-                    seed_nodes = [
-                        dict(rec["node"])
-                        for rec in session.run(
-                            "MATCH (n:KBEntity) WHERE n.id IN $ids "
-                            "RETURN n {.id, .label, .name, .description, .source_id, .citation} AS node",
-                            ids=clean_seeds,
-                        )
-                    ]
                     rel_records = list(
                         session.run(
                             "MATCH (s:KBEntity)-[r]->(m:KBEntity) "
@@ -250,17 +288,6 @@ class KnowledgeGraphClient:
                             "RETURN s {.id, .label, .name, .description, .source_id, .citation} AS start_node, "
                             "type(r) AS rel_type, r.description AS rel_desc, "
                             "m {.id, .label, .name, .description, .source_id, .citation} AS end_node",
-                            ids=clean_seeds,
-                        )
-                    )
-                    path_records_1hop = list(
-                        session.run(
-                            "MATCH (a:KBEntity)-[r1]->(b:KBEntity) "
-                            "WHERE a.id IN $ids "
-                            "RETURN a.id AS aid, a.name AS aname, a.source_id AS asrc, "
-                            "type(r1) AS r1type, "
-                            "b.id AS bid, b.name AS bname, b.source_id AS bsrc "
-                            "LIMIT 15",
                             ids=clean_seeds,
                         )
                     )
@@ -278,14 +305,31 @@ class KnowledgeGraphClient:
                         )
                     )
                 else:
-                    seed_nodes = []
                     rel_records = []
-                    path_records_1hop = []
                     path_records_2hop = []
 
                 neighbor_map: dict[str, dict[str, Any]] = {}
                 relations: list[dict[str, str]] = []
+                graph_paths: list[dict[str, Any]] = []
+                seen_paths: set[str] = set()
                 seed_set = set(clean_seeds)
+
+                # 3. Xây dựng 2-hop paths và 1-hop paths từ rel_records trực tiếp bằng Python
+                for rec in path_records_2hop:
+                    p_str = (
+                        f"{rec['aname']} -[{rec['r1type']}]-> "
+                        f"{rec['bname']} -[{rec['r2type']}]-> {rec['cname']}"
+                    )
+                    if p_str not in seen_paths:
+                        seen_paths.add(p_str)
+                        graph_paths.append(
+                            {
+                                "hops": 2,
+                                "path_str": p_str,
+                                "node_ids": [rec["aid"], rec["bid"], rec["cid"]],
+                                "source_ids": sorted({rec["asrc"], rec["bsrc"], rec["csrc"]}),
+                            }
+                        )
 
                 for rec in rel_records:
                     s_node = dict(rec["start_node"])
@@ -304,36 +348,18 @@ class KnowledgeGraphClient:
                             "description": rec["rel_desc"] or "",
                         }
                     )
-
-                graph_paths: list[dict[str, Any]] = []
-                seen_paths: set[str] = set()
-                for rec in path_records_2hop:
-                    p_str = (
-                        f"{rec['aname']} -[{rec['r1type']}]-> "
-                        f"{rec['bname']} -[{rec['r2type']}]-> {rec['cname']}"
-                    )
-                    if p_str not in seen_paths:
-                        seen_paths.add(p_str)
-                        graph_paths.append(
-                            {
-                                "hops": 2,
-                                "path_str": p_str,
-                                "node_ids": [rec["aid"], rec["bid"], rec["cid"]],
-                                "source_ids": sorted({rec["asrc"], rec["bsrc"], rec["csrc"]}),
-                            }
-                        )
-                for rec in path_records_1hop:
-                    p_str = f"{rec['aname']} -[{rec['r1type']}]-> {rec['bname']}"
-                    if p_str not in seen_paths:
-                        seen_paths.add(p_str)
-                        graph_paths.append(
-                            {
-                                "hops": 1,
-                                "path_str": p_str,
-                                "node_ids": [rec["aid"], rec["bid"]],
-                                "source_ids": sorted({rec["asrc"], rec["bsrc"]}),
-                            }
-                        )
+                    if s_node["id"] in seed_set:
+                        p_str = f"{s_node['name']} -[{rec['rel_type']}]-> {e_node['name']}"
+                        if p_str not in seen_paths:
+                            seen_paths.add(p_str)
+                            graph_paths.append(
+                                {
+                                    "hops": 1,
+                                    "path_str": p_str,
+                                    "node_ids": [s_node["id"], e_node["id"]],
+                                    "source_ids": sorted({s_node["source_id"], e_node["source_id"]}),
+                                }
+                            )
 
                 return {
                     "storage_mode": "neo4j",
@@ -345,6 +371,8 @@ class KnowledgeGraphClient:
                 }
         except Exception as exc:
             self.close()
+            self._neo4j_unavailable_until = time.monotonic() + self.fallback_cooldown_seconds
+            self._last_fallback_reason = str(exc)
             seed_nodes = self.local_store.get_nodes_by_ids(clean_seeds)
             neighbor_nodes, relations = self.local_store.get_1hop_neighborhood(clean_seeds)
             graph_paths = self.local_store.get_reasoning_paths(clean_seeds, max_paths=10)

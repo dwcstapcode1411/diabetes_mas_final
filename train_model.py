@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
+import sklearn
 from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
-from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.metrics import (
+    brier_score_loss,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
@@ -69,7 +77,7 @@ def tune_classification_threshold(
     best_score = (-1.0, -1.0)
     best_metrics: dict[str, float] = {}
 
-    for threshold in np.round(np.arange(0.20, 0.76, 0.01), 2):
+    for threshold in np.round(np.arange(0.10, 0.91, 0.01), 2):
         preds = (oof_probs >= threshold).astype(int)
         f1 = float(f1_score(y_train, preds, zero_division=0))
         rec = float(recall_score(y_train, preds, zero_division=0))
@@ -86,7 +94,7 @@ def tune_classification_threshold(
 
     default_preds = (oof_probs >= 0.5).astype(int)
     return {
-        "method": f"{cv_folds}-fold OOF CV maximizing (F1, Recall) on train split",
+        "method": f"{cv_folds}-fold OOF CV maximizing (F1, Recall) on train split [0.10..0.90]",
         "cv_folds": cv_folds,
         "optimal_threshold": round(best_threshold, 2),
         **best_metrics,
@@ -101,7 +109,7 @@ def train_and_save_model(
     model_path: str | Path | None = None,
     meta_path: str | Path | None = None,
 ) -> tuple[Pipeline, dict[str, Any]]:
-    """Huấn luyện MLP Calibrated, tối ưu ngưỡng, tính Permutation Importance và lưu artifacts."""
+    """Huấn luyện MLP Calibrated, tối ưu ngưỡng, tính test_metrics & Permutation Importance."""
     X_train, X_test, y_train, y_test, outlier_counts = load_and_split_dataset(
         csv_path=csv_path,
         test_size=config.TEST_SIZE,
@@ -118,6 +126,18 @@ def train_and_save_model(
     )
 
     pipeline.fit(X_train, y_train)
+
+    opt_threshold = float(threshold_info["optimal_threshold"])
+    test_probs = pipeline.predict_proba(X_test)[:, 1]
+    test_preds = (test_probs >= opt_threshold).astype(int)
+    test_metrics = {
+        "threshold_used": round(opt_threshold, 2),
+        "roc_auc": round(float(roc_auc_score(y_test, test_probs)), 6),
+        "f1": round(float(f1_score(y_test, test_preds, zero_division=0)), 6),
+        "recall": round(float(recall_score(y_test, test_preds, zero_division=0)), 6),
+        "precision": round(float(precision_score(y_test, test_preds, zero_division=0)), 6),
+        "brier_score": round(float(brier_score_loss(y_test, test_probs)), 6),
+    }
 
     target_model_path = config.resolve_path(model_path or config.MODEL_PATH)
     target_model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -166,6 +186,8 @@ def train_and_save_model(
 
     meta: dict[str, Any] = {
         "model_path": str(target_model_path),
+        "trained_at_utc": datetime.now(timezone.utc).isoformat(),
+        "sklearn_version": sklearn.__version__,
         "features": list(FEATURE_COLUMNS),
         "mlp_params": {
             "hidden_layer_sizes": [64, 32, 16],
@@ -184,6 +206,7 @@ def train_and_save_model(
         "outliers_converted_to_nan": outlier_counts,
         "optimal_threshold": threshold_info["optimal_threshold"],
         "threshold_tuning": threshold_info,
+        "test_metrics": test_metrics,
         "risk_tier_thresholds": {
             "LOW": "< 0.35",
             "MODERATE": "0.35 - 0.65",
@@ -207,13 +230,20 @@ def train_and_save_model(
 def main() -> None:
     """Điểm chạy CLI cho quá trình huấn luyện và trích xuất metadata mô hình."""
     _, meta = train_and_save_model()
+    tm = meta["test_metrics"]
     print("=== HUẤN LUYỆN MÔ HÌNH MLP CALIBRATED HOÀN TẤT (ZERO CONVERGENCE WARNING) ===")
     print(f"Mô hình lưu tại    : {meta['model_path']}")
     print(f"Metadata lưu tại   : {config.resolve_path(config.MODEL_META_PATH)}")
+    print(f"scikit-learn       : {meta['sklearn_version']} | Trained at: {meta['trained_at_utc']}")
     print(
         f"Ngưỡng tối ưu (CV) : {meta['optimal_threshold']:.2f} "
         f"(Val F1={meta['threshold_tuning']['validation_f1']:.4f}, "
         f"Val Recall={meta['threshold_tuning']['validation_recall']:.4f})"
+    )
+    print(
+        f"Test Metrics (n={meta['n_test']}): ROC-AUC={tm['roc_auc']:.4f} | "
+        f"F1={tm['f1']:.4f} | Recall={tm['recall']:.4f} | "
+        f"Precision={tm['precision']:.4f} | Brier={tm['brier_score']:.4f}"
     )
     print("\nĐộ quan trọng đặc trưng (Permutation Importance trên tập test, scoring=ROC-AUC):")
     for row in meta["permutation_importance"]:

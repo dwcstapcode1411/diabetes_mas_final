@@ -15,11 +15,11 @@ __pycache__/
 # Virtual environments
 .venv/
 venv/
+ENV/
 
 # IDE & Editor folders
 .vscode/
 .idea/
 
-# Trained model binaries & runtime audit logs
-models/*.joblib
+# Runtime audit logs (keep logs/.gitkeep; keep trained model weights in models/)
 logs/*.jsonl

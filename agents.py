@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -96,16 +97,22 @@ class PredictionDLAgent:
     def model(self) -> Any:
         if self._model is None:
             if not self.model_path.exists():
-                raise FileNotFoundError(
-                    f"Chưa có mô hình tại {self.model_path}. "
-                    "Hãy chạy 'python train_model.py' trước."
+                from train_model import train_and_save_model
+
+                pipeline, _ = train_and_save_model(
+                    model_path=self.model_path,
+                    meta_path=self.meta_path,
                 )
-            self._model = joblib.load(self.model_path)
+                self._model = pipeline
+            else:
+                self._model = joblib.load(self.model_path)
         return self._model
 
     @property
     def meta(self) -> dict[str, Any]:
         if self._meta is None:
+            if not self.meta_path.exists() and not self.model_path.exists():
+                _ = self.model
             if self.meta_path.exists():
                 self._meta = json.loads(self.meta_path.read_text(encoding="utf-8"))
             else:
@@ -504,6 +511,54 @@ class KGRAGAgent:
 
     name = "KGRAGAgent"
 
+    _VI_EN_MEDICAL_SYNONYMS: dict[str, str] = {
+        "tiểu đường": "diabetes mellitus diabetic",
+        "đái tháo đường": "diabetes mellitus diabetic",
+        "tiền đái tháo đường": "prediabetes impaired fasting glucose",
+        "thai kỳ": "gestational pregnancy gdm",
+        "mang thai": "pregnancy pregnancies gestational",
+        "đường huyết": "glucose plasma glycemic",
+        "tăng đường huyết": "hyperglycemia elevated glucose",
+        "hạ đường huyết": "hypoglycemia low glucose",
+        "thận": "nephropathy kidney renal",
+        "võng mạc": "retinopathy eye retinal",
+        "mắt": "retinopathy eye visual",
+        "thần kinh": "neuropathy nerve",
+        "bàn chân": "diabetic foot ulcer",
+        "tim mạch": "cardiovascular ascvd heart stroke",
+        "béo phì": "obesity obese bmi",
+        "thừa cân": "overweight bmi",
+        "huyết áp": "hypertension blood pressure diastolic",
+        "tăng huyết áp": "hypertension blood pressure",
+        "kháng insulin": "insulin resistance hyperinsulinemia",
+        "insulin": "insulin serum beta-cell",
+        "nếp gấp da": "skinfold subcutaneous adiposity",
+        "di truyền": "family pedigree genetic",
+        "gia đình": "family pedigree",
+        "tuổi": "age screening",
+        "dinh dưỡng": "nutrition diet mnt fiber carbohydrate",
+        "ăn uống": "nutrition diet food",
+        "vận động": "physical activity exercise",
+        "thể dục": "physical activity exercise",
+        "cân nặng": "weight management loss",
+        "giảm cân": "weight loss",
+        "biến chứng": "complication microvascular macrovascular",
+        "xét nghiệm": "screening test diagnostic fpg ogtt hba1c",
+        "muối": "salt sodium",
+    }
+
+    @classmethod
+    def _expand_bilingual_query(cls, query_text: str) -> str:
+        """Mở rộng truy vấn tiếng Việt với từ đồng nghĩa y khoa tiếng Anh cho TF-IDF RAG."""
+        lower_q = query_text.lower()
+        expansions: list[str] = []
+        for vi_term, en_terms in cls._VI_EN_MEDICAL_SYNONYMS.items():
+            if vi_term in lower_q:
+                expansions.append(en_terms)
+        if not expansions:
+            return query_text
+        return f"{query_text} {' '.join(expansions)}".strip()
+
     def __init__(
         self,
         kg_client: KnowledgeGraphClient | None = None,
@@ -630,9 +685,10 @@ class KGRAGAgent:
                 "sàng lọc nguy cơ đái tháo đường"
             )
         query_text = " ".join(query_parts)
+        expanded_query = self._expand_bilingual_query(query_text)
 
-        tfidf_scores = self._score_nodes_tfidf(all_nodes, query_text)
-        doc_passages = self._retrieve_doc_passages(query_text, top_n=3)
+        tfidf_scores = self._score_nodes_tfidf(all_nodes, expanded_query)
+        doc_passages = self._retrieve_doc_passages(expanded_query, top_n=3)
 
         merged: dict[str, dict[str, Any]] = {}
 
@@ -888,6 +944,7 @@ class MonitoringAgent:
     """Agent 6: Đo độ trễ từng agent (ms) vào trace và ghi nhật ký phiên khám ra logs/audit.jsonl."""
 
     name = "MonitoringAgent"
+    _write_lock: threading.Lock = threading.Lock()
 
     def __init__(self, audit_log_path: str | Path | None = None) -> None:
         self.audit_log_path = Path(audit_log_path) if audit_log_path else (
@@ -895,10 +952,11 @@ class MonitoringAgent:
         )
 
     def record_audit(self, audit_record: dict[str, Any]) -> Path:
-        self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
-        line = json.dumps(audit_record, ensure_ascii=False)
-        with self.audit_log_path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        with self._write_lock:
+            self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+            line = json.dumps(audit_record, ensure_ascii=False)
+            with self.audit_log_path.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
         return self.audit_log_path
 
     def run(
@@ -977,6 +1035,15 @@ class CoordinatorAgent:
                     "detail": "; ".join(patient_msg.payload["errors"]),
                 }
             )
+            mon_start = time.perf_counter()
+            mon_entry = {
+                "agent": self.monitoring_agent.name,
+                "status": "ok",
+                "duration_ms": 0.0,
+                "detail": f"Đã ghi audit log vào {self.monitoring_agent.audit_log_path.name}",
+            }
+            trace.append(mon_entry)
+            mon_entry["duration_ms"] = round((time.perf_counter() - mon_start) * 1000.0, 3)
             total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
             audit_payload = {
                 "session_id": session_id,
@@ -987,9 +1054,7 @@ class CoordinatorAgent:
                 "trace": trace,
                 "total_duration_ms": total_ms,
             }
-            mon_msg, _ = self._timed_call(
-                self.monitoring_agent.run, session_id, audit_payload
-            )
+            mon_msg = self.monitoring_agent.run(session_id, audit_payload)
             messages.append(mon_msg)
             return {
                 "session_id": session_id,
@@ -1113,9 +1178,15 @@ class CoordinatorAgent:
             }
         )
 
-        # 7. MonitoringAgent
-        mon_t0 = time.perf_counter()
-        total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
+        # 7. MonitoringAgent: Khởi tạo và gắn trace trước khi ghi để audit_record và return đồng nhất
+        mon_start = time.perf_counter()
+        mon_entry = {
+            "agent": self.monitoring_agent.name,
+            "status": "ok",
+            "duration_ms": 0.0,
+            "detail": f"Đã ghi audit log vào {self.monitoring_agent.audit_log_path.name}",
+        }
+        trace.append(mon_entry)
         audit_record = {
             "session_id": session_id,
             "timestamp_utc": timestamp_utc,
@@ -1148,21 +1219,13 @@ class CoordinatorAgent:
                 "recommended_action": rl_res["recommended_action"],
             },
             "trace": trace,
-            "total_duration_ms": total_ms,
+            "total_duration_ms": 0.0,
         }
-        mon_msg, mon_ms = self._timed_call(
-            self.monitoring_agent.run, session_id, audit_record
-        )
-        messages.append(mon_msg)
-        trace.append(
-            {
-                "agent": self.monitoring_agent.name,
-                "status": mon_msg.status,
-                "duration_ms": mon_ms,
-                "detail": f"Đã ghi audit log vào {self.monitoring_agent.audit_log_path.name}",
-            }
-        )
+        mon_entry["duration_ms"] = round((time.perf_counter() - mon_start) * 1000.0, 3)
         total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
+        audit_record["total_duration_ms"] = total_ms
+        mon_msg = self.monitoring_agent.run(session_id, audit_record)
+        messages.append(mon_msg)
 
         # Tạo thêm thông điệp tổng hợp của CoordinatorAgent
         coord_msg = AgentMessage(

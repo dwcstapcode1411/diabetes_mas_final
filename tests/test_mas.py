@@ -227,6 +227,8 @@ def test_4_coordinator_end_to_end_protocol_and_audit_log() -> None:
         last_record = json.loads(lines[-1])
         assert last_record["session_id"] == result["session_id"]
         assert last_record["status"] == "ok"
+        assert last_record["trace"] == result["trace"]
+        assert last_record["total_duration_ms"] == result["total_duration_ms"]
 
         # Kiểm tra artifacts nâng cấp & các route Flask GET /, /api/audit, /api/metrics
         assert config.resolve_path(config.MODEL_META_PATH).exists()
@@ -245,5 +247,160 @@ def test_4_coordinator_end_to_end_protocol_and_audit_log() -> None:
         assert metrics_data["model_comparison"] is not None
         assert metrics_data["model_meta"] is not None
         assert metrics_data["mas_benchmark"]["n_samples"] == 50
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_false_positive_conflict_triggers_human_review(tmp_path, monkeypatch) -> None:
+    """Test 5: Mâu thuẫn dương tính giả (Glucose < 100, BMI < 25 nhưng DL > 0.65) -> needs_human_review=True."""
+    coordinator = CoordinatorAgent(audit_log_path=tmp_path / "audit_fp_conflict.jsonl")
+    normal_patient = {
+        "Pregnancies": 1,
+        "Glucose": 90,
+        "BloodPressure": 68,
+        "SkinThickness": 20,
+        "Insulin": 80,
+        "BMI": 22.0,
+        "DiabetesPedigreeFunction": 0.25,
+        "Age": 28,
+    }
+
+    def fake_dl_run(patient_msg: AgentMessage) -> AgentMessage:
+        return AgentMessage(
+            request_id=patient_msg.request_id,
+            agent="PredictionDLAgent",
+            status="ok",
+            payload={
+                "probability": 0.78,
+                "probability_percent": 78.0,
+                "predicted_class": 1,
+                "predicted_class_default_0_5": 1,
+                "optimal_threshold": 0.33,
+                "risk_tier": "HIGH",
+                "thresholds": {"LOW": "< 0.35", "MODERATE": "0.35 - 0.65", "HIGH": "> 0.65"},
+                "feature_contributions": [],
+                "model_path": "mocked_high_dl",
+            },
+            evidence=[],
+        )
+
+    monkeypatch.setattr(coordinator.dl_agent, "run", fake_dl_run)
+    try:
+        result = coordinator.assess(normal_patient, adherence_level="GOOD")
+        assert result["is_valid"] is True
+        assert result["dl_prediction"]["risk_tier"] == "HIGH"
+        assert result["rule_analysis"]["rule_risk_tier"] == "LOW"
+        assert result["needs_human_review"] is True
+        assert any("78.0%" in reason or "65%" in reason for reason in result["conflict_reasons"])
+        assert result["explanation"]["human_review_alert"] is not None
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_kg_local_fallback_when_neo4j_unavailable() -> None:
+    """Test 6: Khi Neo4j ngắt kết nối (cổng 19999), tự động fallback sang LocalGraphStore."""
+    unreachable_client = KnowledgeGraphClient(
+        uri="bolt://127.0.0.1:19999", connection_timeout=0.3
+    )
+    kg_agent = KGRAGAgent(kg_client=unreachable_client)
+    rule_msg = AgentMessage(
+        request_id="req-fallback-19999",
+        agent="RuleBasedAgent",
+        status="ok",
+        payload={
+            "triggered_rules": [
+                {
+                    "rule_id": "BMI_OBESE",
+                    "feature": "BMI",
+                    "severity": "HIGH",
+                    "message": "BMI >= 30 béo phì, tăng nguy cơ biến chứng thận và tim mạch",
+                    "source_id": "S3",
+                    "kb_ids": ["RF_OBESE_BMI", "COND_OBESITY"],
+                }
+            ],
+            "kb_ids": ["RF_OBESE_BMI", "COND_OBESITY", "BIO_GLUCOSE_IFG"],
+        },
+        evidence=[],
+    )
+    patient_msg = AgentMessage(
+        request_id="req-fallback-19999",
+        agent="PatientDataAgent",
+        status="ok",
+        payload={"cleaned_data": {"Glucose": 115, "BMI": 33.0, "BloodPressure": 84}},
+        evidence=[],
+    )
+
+    msg = kg_agent.run(
+        rule_msg,
+        patient_msg,
+        question="Nguy cơ biến chứng thận, võng mạc mắt và chế độ dinh dưỡng vận động?",
+    )
+    res = msg.payload
+    assert res["storage_mode"] == "local_fallback"
+    assert len(res["evidences"]) > 0
+    assert len(res["graph_paths"]) > 0
+    assert any(" -[" in gp["path_str"] and "]-> " in gp["path_str"] for gp in res["graph_paths"])
+    assert len(res["doc_passages"]) > 0
+    valid_sources = {"S1", "S2", "S3"}
+    for ev in res["evidences"]:
+        assert ev["source_id"] in valid_sources
+    for doc in res["doc_passages"]:
+        assert doc["source_id"] in valid_sources
+
+
+def test_flask_api_endpoints(tmp_path) -> None:
+    """Test 7: Kiểm thử đầy đủ các route Flask GET /, /api/metrics, /api/audit và POST /api/assess."""
+    audit_file = tmp_path / "flask_api_audit.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    try:
+        # 1. GET /
+        resp_home = client.get("/")
+        assert resp_home.status_code == 200
+
+        # 2. GET /api/metrics
+        resp_metrics = client.get("/api/metrics")
+        assert resp_metrics.status_code == 200
+        metrics_json = resp_metrics.get_json()
+        assert "model_comparison" in metrics_json
+        assert "model_meta" in metrics_json
+        assert "mas_benchmark" in metrics_json
+
+        # 3. POST /api/assess hợp lệ (kiểm tra cả chuẩn hóa adherence_level chữ thường)
+        valid_payload = {
+            "Pregnancies": 2,
+            "Glucose": 145,
+            "BloodPressure": 82,
+            "SkinThickness": 28,
+            "Insulin": 135,
+            "BMI": 31.2,
+            "DiabetesPedigreeFunction": 0.58,
+            "Age": 46,
+            "adherence_level": "good",
+            "question": "Nguy cơ biến chứng thận và tim mạch ra sao?",
+        }
+        resp_ok = client.post("/api/assess", json=valid_payload)
+        assert resp_ok.status_code == 200
+        ok_json = resp_ok.get_json()
+        assert ok_json["is_valid"] is True
+        assert ok_json["rl_simulation"]["adherence_level"] == "GOOD"
+
+        # 4. POST /api/assess sai miền sinh học -> HTTP 400
+        bad_payload = dict(valid_payload)
+        bad_payload["BMI"] = 500
+        resp_bad = client.post("/api/assess", json=bad_payload)
+        assert resp_bad.status_code == 400
+        bad_json = resp_bad.get_json()
+        assert bad_json["is_valid"] is False
+        assert any("BMI" in e for e in bad_json["errors"])
+
+        # 5. GET /api/audit (dùng deque đọc theo dòng)
+        resp_audit = client.get("/api/audit?limit=10")
+        assert resp_audit.status_code == 200
+        audit_json = resp_audit.get_json()
+        assert audit_json["count"] == 2
+        assert audit_json["total_logged"] == 2
     finally:
         coordinator.kg_agent.kg_client.close()
