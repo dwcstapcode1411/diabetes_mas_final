@@ -901,6 +901,8 @@ class KGRAGAgent:
             return query_text
         return f"{query_text} {' '.join(expansions)}".strip()
 
+    MAX_CUSTOM_DOCS: int = 5
+
     def __init__(
         self,
         kg_client: KnowledgeGraphClient | None = None,
@@ -908,6 +910,10 @@ class KGRAGAgent:
     ) -> None:
         self.kg_client = kg_client or KnowledgeGraphClient()
         self.docs_dir = Path(docs_dir) if docs_dir else (config.KB_DIR / "medical_docs")
+        self._base_doc_chunks: list[dict[str, str]] | None = None
+        self._custom_docs: list[dict[str, Any]] = []
+        self._custom_doc_chunks: list[dict[str, str]] = []
+        self._custom_sources: dict[str, dict[str, str]] = {}
         self._doc_chunks: list[dict[str, str]] | None = None
         self._doc_vectorizer: TfidfVectorizer | None = None
         self._doc_matrix: Any = None
@@ -917,8 +923,24 @@ class KGRAGAgent:
         self._node_bm25: _OkapiBM25 | None = None
         self._cached_node_ids: list[str] | None = None
 
+    def _rebuild_doc_indices(self) -> list[dict[str, str]]:
+        """Hợp nhất tài liệu gốc (S1–S3) + tài liệu tải lên (U1..U5) và tái lập chỉ mục BM25 + TF-IDF."""
+        base_chunks = self._base_doc_chunks or []
+        all_chunks = [*base_chunks, *self._custom_doc_chunks]
+        self._doc_chunks = all_chunks
+        if all_chunks:
+            texts = [c["text"] for c in all_chunks]
+            self._doc_vectorizer = TfidfVectorizer(ngram_range=(1, 2), lowercase=True)
+            self._doc_matrix = self._doc_vectorizer.fit_transform(texts)
+            self._doc_bm25 = _OkapiBM25(texts, k1=1.5, b=0.75)
+        else:
+            self._doc_vectorizer = None
+            self._doc_matrix = None
+            self._doc_bm25 = None
+        return all_chunks
+
     def _load_doc_chunks(self) -> list[dict[str, str]]:
-        if self._doc_chunks is not None:
+        if self._base_doc_chunks is not None and self._doc_chunks is not None:
             return self._doc_chunks
 
         chunks: list[dict[str, str]] = []
@@ -946,13 +968,146 @@ class KGRAGAgent:
                         }
                     )
 
-        self._doc_chunks = chunks
-        if chunks:
-            texts = [c["text"] for c in chunks]
-            self._doc_vectorizer = TfidfVectorizer(ngram_range=(1, 2), lowercase=True)
-            self._doc_matrix = self._doc_vectorizer.fit_transform(texts)
-            self._doc_bm25 = _OkapiBM25(texts, k1=1.5, b=0.75)
+        self._base_doc_chunks = chunks
+        return self._rebuild_doc_indices()
+
+    @staticmethod
+    def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 100) -> list[str]:
+        """Cắt văn bản dài thành các đoạn ~500 ký tự có overlap 100 ký tự để tối ưu BM25/TF-IDF."""
+        cleaned = re.sub(r"\r\n?", "\n", text or "").strip()
+        cleaned = re.sub(r"[ \t]+", " ", cleaned)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+        if not cleaned:
+            return []
+        if len(cleaned) <= chunk_size:
+            return [cleaned]
+
+        chunks: list[str] = []
+        step = max(50, chunk_size - overlap)
+        start = 0
+        n = len(cleaned)
+        while start < n:
+            end = min(n, start + chunk_size)
+            if end < n:
+                # Ưu tiên ngắt ở dấu xuống dòng hoặc khoảng trắng gần cuối đoạn
+                split_pos = cleaned.rfind("\n", start + step // 2, end)
+                if split_pos == -1:
+                    split_pos = cleaned.rfind(" ", start + step // 2, end)
+                if split_pos > start:
+                    end = split_pos
+            piece = cleaned[start:end].strip()
+            if piece:
+                chunks.append(piece)
+            if end >= n:
+                break
+            start = max(start + 1, end - overlap)
         return chunks
+
+    def _all_sources_map(self) -> dict[str, dict[str, str]]:
+        return {**SOURCES, **self._custom_sources}
+
+    def add_custom_document(
+        self,
+        filename: str,
+        text: str,
+        chunk_size: int = 500,
+        overlap: int = 100,
+    ) -> dict[str, Any]:
+        """Nạp động phác đồ PDF/TXT vào chỉ mục Hybrid BM25+TF-IDF trong RAM (gán mã U1..U5)."""
+        self._load_doc_chunks()
+        if len(self._custom_docs) >= self.MAX_CUSTOM_DOCS:
+            raise ValueError(
+                f"Đã đạt giới hạn tối đa {self.MAX_CUSTOM_DOCS} tài liệu bổ sung trong phiên. "
+                "Vui lòng reset tài liệu tùy chỉnh trước khi nạp thêm."
+            )
+
+        safe_name = Path(filename or "uploaded_guideline.txt").name.strip() or "uploaded_guideline.txt"
+        pieces = self._chunk_text(text, chunk_size=chunk_size, overlap=overlap)
+        if not pieces:
+            raise ValueError("Tệp tài liệu không có nội dung văn bản hợp lệ để lập chỉ mục.")
+
+        source_id = f"U{len(self._custom_docs) + 1}"
+        safe_stem = re.sub(r"[^0-9a-zA-Z_-]+", "_", Path(safe_name).stem).strip("_") or "doc"
+        self._custom_sources[source_id] = {
+            "name": f"Phác đồ bổ sung ({safe_name})",
+            "reference": f"[{source_id}] Tài liệu phiên tải lên: {safe_name}",
+        }
+
+        new_chunks: list[dict[str, str]] = []
+        for idx, piece in enumerate(pieces, start=1):
+            first_line = piece.splitlines()[0].strip()[:90]
+            new_chunks.append(
+                {
+                    "doc_id": f"{source_id}_{safe_stem}#c{idx}",
+                    "filename": safe_name,
+                    "source_id": source_id,
+                    "title": first_line or f"Đoạn {idx}",
+                    "text": piece,
+                }
+            )
+
+        self._custom_doc_chunks.extend(new_chunks)
+        doc_meta = {
+            "source_id": source_id,
+            "filename": safe_name,
+            "chunks_count": len(new_chunks),
+            "char_count": len(text.strip()),
+            "uploaded_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        self._custom_docs.append(doc_meta)
+        self._rebuild_doc_indices()
+
+        return {
+            "source_id": source_id,
+            "filename": safe_name,
+            "chunks_added": len(new_chunks),
+            "char_count": doc_meta["char_count"],
+            "custom_documents": self.list_custom_documents(),
+            "all_documents": self.list_all_documents(),
+        }
+
+    def clear_custom_documents(self) -> dict[str, Any]:
+        """Xóa toàn bộ tài liệu tùy chỉnh phiên (U1..U5) và khôi phục chỉ mục gốc S1–S3."""
+        self._load_doc_chunks()
+        cleared_count = len(self._custom_docs)
+        self._custom_docs = []
+        self._custom_doc_chunks = []
+        self._custom_sources = {}
+        self._rebuild_doc_indices()
+        return {
+            "cleared_documents": cleared_count,
+            "active_sources": sorted(SOURCES.keys()),
+            "all_documents": self.list_all_documents(),
+        }
+
+    def list_custom_documents(self) -> list[dict[str, Any]]:
+        return [dict(d) for d in self._custom_docs]
+
+    def list_all_documents(self) -> dict[str, Any]:
+        self._load_doc_chunks()
+        base_summary: dict[str, dict[str, Any]] = {}
+        for ch in self._base_doc_chunks or []:
+            sid = ch["source_id"]
+            if sid not in base_summary:
+                base_summary[sid] = {
+                    "source_id": sid,
+                    "filename": ch["filename"],
+                    "name": SOURCES.get(sid, {}).get("name", sid),
+                    "chunks_count": 0,
+                    "is_custom": False,
+                }
+            base_summary[sid]["chunks_count"] += 1
+
+        custom_list = [
+            {**d, "name": self._custom_sources[d["source_id"]]["name"], "is_custom": True}
+            for d in self._custom_docs
+        ]
+        return {
+            "base_documents": list(base_summary.values()),
+            "custom_documents": custom_list,
+            "total_chunks_indexed": len(self._doc_chunks or []),
+            "active_sources": list(base_summary.keys()) + [d["source_id"] for d in self._custom_docs],
+        }
 
     def _retrieve_doc_passages(
         self, query_text: str, top_n: int = 3, use_bm25_rrf: bool = True
@@ -970,9 +1125,9 @@ class KGRAGAgent:
         tfidf_sims = [float(v) for v in cosine_similarity(q_vec, self._doc_matrix).flatten()]
         bm25_scores = self._doc_bm25.score(query_text)
         rrf_scores = _reciprocal_rank_fusion(tfidf_sims, bm25_scores, k=60)
+        all_sources = self._all_sources_map()
 
         if use_bm25_rrf:
-            # Xếp hạng theo RRF (k=60), phá hòa bằng tổng điểm BM25 + TF-IDF
             ranked_indices = sorted(
                 range(len(chunks)),
                 key=lambda i: (rrf_scores[i], bm25_scores[i] + tfidf_sims[i]),
@@ -993,11 +1148,12 @@ class KGRAGAgent:
             tfidf_v = round(tfidf_sims[int(idx)], 4)
             bm25_v = round(bm25_scores[int(idx)], 4)
             rrf_v = round(rrf_scores[int(idx)], 6)
+            sid = chunk["source_id"]
             passages.append(
                 {
                     "doc_id": chunk["doc_id"],
                     "filename": chunk["filename"],
-                    "source_id": chunk["source_id"],
+                    "source_id": sid,
                     "title": chunk["title"],
                     "snippet": chunk["text"],
                     "retrieval_method": method_tag,
@@ -1005,7 +1161,9 @@ class KGRAGAgent:
                     "tfidf_score": tfidf_v,
                     "bm25_score": bm25_v,
                     "rrf_score": rrf_v,
-                    "citation": SOURCES[chunk["source_id"]]["reference"],
+                    "citation": all_sources.get(sid, {}).get(
+                        "reference", f"[{sid}] {chunk['filename']}"
+                    ),
                 }
             )
         return passages
@@ -1150,12 +1308,13 @@ class KGRAGAgent:
             reverse=True,
         )[:top_k]
 
+        all_sources_map = self._all_sources_map()
         sources_used = sorted(
             (
                 {item["source_id"] for item in ranked_evidences}
                 | {p["source_id"] for p in doc_passages}
             )
-            & set(SOURCES.keys())
+            & set(all_sources_map.keys())
         )
 
         payload = {
@@ -1167,7 +1326,7 @@ class KGRAGAgent:
             "graph_paths": graph_paths,
             "doc_passages": doc_passages,
             "cohort_insights": cohort_insights,
-            "sources_used": {sid: SOURCES[sid] for sid in sources_used},
+            "sources_used": {sid: all_sources_map[sid] for sid in sources_used},
             "seed_count": len(seed_nodes),
             "neighbor_count": len(neighbor_nodes),
         }
@@ -1198,9 +1357,9 @@ class KGRAGAgent:
 
 
 class CitationCritic:
-    """Bộ hậu kiểm trích dẫn & an toàn lâm sàng (3 luật cứng) cho mọi báo cáo văn bản."""
+    """Bộ hậu kiểm trích dẫn & an toàn lâm sàng (3 luật cứng) hỗ trợ cả nguồn gốc [S*] và nguồn động [U*]."""
 
-    _SOURCE_TAG_RE = re.compile(r"\[(S\d+)\]")
+    _SOURCE_TAG_RE = re.compile(r"\[([SU]\d+)\]")
     _UNSAFE_PRESCRIPTION_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.compile(
             r"\b(?:uống|tiêm|dùng|sử\s*dụng|kê\s*đơn|chỉ\s*định)\b[^\n.;]{0,40}?"
@@ -1291,38 +1450,70 @@ class ExplanationAgent:
         self.critic = CitationCritic()
 
     @staticmethod
-    def _call_gemini_rest(
-        prompt: str, api_key: str, model: str, timeout: float = 8.0
-    ) -> str:
-        """Gọi Gemini REST API trực tiếp bằng urllib.request chuẩn (không cài thêm SDK nặng)."""
-        url = (
+    def _build_gemini_endpoints(api_key: str, model: str) -> list[tuple[str, str]]:
+        """Tự động định tuyến Dual-Endpoint theo tiền tố khóa (AQ. -> Vertex Express, AIza -> AI Studio)."""
+        vertex_url = (
+            f"https://aiplatform.googleapis.com/v1/publishers/google/models/"
+            f"{model}:generateContent?key={api_key}"
+        )
+        studio_url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model}:generateContent?key={api_key}"
         )
+        if api_key.startswith("AQ."):
+            return [("vertex_ai_express", vertex_url), ("ai_studio", studio_url)]
+        return [("ai_studio", studio_url), ("vertex_ai_express", vertex_url)]
+
+    @classmethod
+    def _call_gemini_rest(
+        cls, prompt: str, api_key: str, model: str, timeout: float = 12.0
+    ) -> tuple[str, str]:
+        """Gọi Gemini Dual-Endpoint REST API trực tiếp qua urllib.request chuẩn (timeout=12s)."""
         body = {
-            "contents": [{"parts": [{"text": prompt}]}],
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.2,
                 "maxOutputTokens": 900,
             },
         }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-        parsed = json.loads(raw)
-        candidates = parsed.get("candidates") or []
-        if not candidates:
-            raise ValueError("Gemini API không trả về ứng viên nội dung.")
-        parts = candidates[0].get("content", {}).get("parts") or []
-        text = "".join(str(p.get("text", "")) for p in parts).strip()
-        if not text:
-            raise ValueError("Gemini API trả về nội dung rỗng.")
-        return text
+        encoded_body = json.dumps(body).encode("utf-8")
+        endpoints = cls._build_gemini_endpoints(api_key=api_key, model=model)
+        last_error: Exception | None = None
+
+        for idx, (endpoint_name, url) in enumerate(endpoints):
+            req = urllib.request.Request(
+                url,
+                data=encoded_body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = resp.read().decode("utf-8")
+                parsed = json.loads(raw)
+                candidates = parsed.get("candidates") or []
+                if not candidates:
+                    raise ValueError("Gemini API không trả về ứng viên nội dung.")
+                parts = candidates[0].get("content", {}).get("parts") or []
+                text = "".join(str(p.get("text", "")) for p in parts).strip()
+                if not text:
+                    raise ValueError("Gemini API trả về nội dung rỗng.")
+                return text, endpoint_name
+            except urllib.error.HTTPError as http_err:
+                last_error = http_err
+                # Nếu thất bại 400/401/403/404 trên endpoint ưu tiên thì thử endpoint dự phòng
+                if http_err.code in (400, 401, 403, 404) and idx + 1 < len(endpoints):
+                    continue
+                raise
+            except (urllib.error.URLError, TimeoutError, ValueError, OSError, json.JSONDecodeError) as exc:
+                last_error = exc
+                if idx + 1 < len(endpoints):
+                    continue
+                raise
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("Không thể kết nối tới Gemini API.")
 
     @staticmethod
     def _build_dual_grounding_prompt(
@@ -1486,17 +1677,18 @@ class ExplanationAgent:
             text_parts.append(question_answer)
         text_parts.append(disclaimer)
 
+        kg_sources_map = {**SOURCES, **(kg_result.get("sources_used") or {})}
         citations_used = sorted(
             (
                 {ev["source_id"] for ev in evidences}
                 | {p["source_id"] for p in doc_passages}
                 | {r["source_id"] for r in rule_result.get("triggered_rules", [])}
             )
-            & set(SOURCES.keys())
+            & set(kg_sources_map.keys())
         )
         if not citations_used:
             citations_used = ["S1", "S2"]
-        citations_payload = [{"source_id": sid, **SOURCES[sid]} for sid in citations_used]
+        citations_payload = [{"source_id": sid, **kg_sources_map[sid]} for sid in citations_used]
 
         template_full_text = "\n".join(text_parts)
         requested_mode = (
@@ -1507,6 +1699,7 @@ class ExplanationAgent:
         actual_mode = "template"
         fallback_reason: str | None = None
         llm_latency_ms: float = 0.0
+        llm_endpoint_used: str | None = None
         final_text = template_full_text
         llm_rejected_report: dict[str, Any] | None = None
 
@@ -1528,11 +1721,11 @@ class ExplanationAgent:
                         allowed_sources=citations_used,
                         question=question,
                     )
-                    llm_text = self._call_gemini_rest(
+                    llm_text, llm_endpoint_used = self._call_gemini_rest(
                         prompt=prompt,
                         api_key=api_key,
                         model=model_name,
-                        timeout=8.0,
+                        timeout=12.0,
                     )
                     llm_latency_ms = round((time.perf_counter() - llm_t0) * 1000.0, 3)
                     llm_audit = self.critic.audit(
@@ -1577,6 +1770,7 @@ class ExplanationAgent:
             "actual_mode": actual_mode,
             "fallback_reason": fallback_reason,
             "llm_latency_ms": llm_latency_ms,
+            "llm_endpoint_used": llm_endpoint_used,
             "critic_report": critic_report,
             "llm_rejected_report": llm_rejected_report,
         }
@@ -2281,4 +2475,157 @@ class CoordinatorAgent:
             "trace": trace,
             "raw_agent_messages": [m.to_dict() for m in messages],
             "total_duration_ms": total_ms,
+        }
+
+    def assess_batch(
+        self,
+        rows: list[dict[str, Any]],
+        max_rows: int = 50,
+        force_fallback: bool = True,
+    ) -> dict[str, Any]:
+        """Sàng lọc hàng loạt theo lô CSV (tối đa 50 ca) & xếp hạng ưu tiên khám (Clinical Triage Queue)."""
+        t0 = time.perf_counter()
+        cap = max(1, min(50, int(max_rows)))
+        original_count = len(rows)
+        truncated = original_count > cap
+        work_rows = rows[:cap]
+
+        valid_entries: list[dict[str, Any]] = []
+        invalid_entries: list[dict[str, Any]] = []
+        probs_valid: list[float] = []
+
+        tier_rank = {"LOW": 1, "MODERATE": 2, "HIGH": 3}
+
+        for idx, raw_row in enumerate(work_rows, start=1):
+            row_dict = raw_row if isinstance(raw_row, dict) else {}
+            pid = str(
+                row_dict.get("patient_id")
+                or row_dict.get("PatientID")
+                or row_dict.get("id")
+                or f"ROW_{idx:03d}"
+            ).strip()
+            adherence = str(row_dict.get("adherence_level", "AVERAGE") or "AVERAGE").strip().upper()
+            patient_input = {
+                col: row_dict.get(col)
+                for col in FEATURE_COLUMNS
+                if col in row_dict
+            }
+
+            req_id = f"batch-{idx:03d}-{uuid.uuid4().hex[:8]}"
+            patient_msg = self.patient_agent.run(patient_input, request_id=req_id)
+            if not patient_msg.payload["is_valid"]:
+                invalid_entries.append(
+                    {
+                        "triage_rank": None,
+                        "patient_id": pid,
+                        "status": "INVALID",
+                        "errors": patient_msg.payload["errors"],
+                        "calibrated_probability": None,
+                        "calibrated_probability_percent": None,
+                        "risk_tier": None,
+                        "rule_risk_tier": None,
+                        "needs_human_review": False,
+                        "borderline_uncertainty": False,
+                        "top_risk_factor": None,
+                        "minimal_counterfactual_summary": None,
+                        "recommended_action": None,
+                        "conflict_reasons": [],
+                    }
+                )
+                continue
+
+            cleaned = patient_msg.payload["cleaned_data"]
+            dl_msg = self.dl_agent.run(patient_msg)
+            dl_res = dl_msg.payload
+            rule_msg = self.rule_agent.run(patient_msg, dl_msg)
+            rule_res = rule_msg.payload
+
+            sim_tier = (
+                rule_res["rule_risk_tier"]
+                if tier_rank[rule_res["rule_risk_tier"]] >= tier_rank[dl_res["risk_tier"]]
+                else dl_res["risk_tier"]
+            )
+            burden = infer_clinical_burden(cleaned)
+            rl_res = self.rl_agent.recommend(
+                risk_tier=sim_tier,
+                adherence_level=adherence,
+                clinical_burden=burden,
+            )
+
+            contribs = dl_res.get("feature_contributions") or []
+            top_pos = next(
+                (c for c in contribs if float(c.get("marginal_effect_percent", 0)) > 0),
+                contribs[0] if contribs else None,
+            )
+            top_factor_str = (
+                f"{top_pos['feature']}={top_pos['patient_value']:g} ({top_pos['marginal_effect_percent']:+.1f}%)"
+                if top_pos
+                else "N/A"
+            )
+            cf = dl_res.get("counterfactual") or {}
+            prob_val = float(dl_res["probability"])
+            probs_valid.append(prob_val)
+
+            valid_entries.append(
+                {
+                    "triage_rank": 0,
+                    "patient_id": pid,
+                    "status": "VALID",
+                    "errors": [],
+                    "calibrated_probability": prob_val,
+                    "calibrated_probability_percent": float(dl_res["probability_percent"]),
+                    "risk_tier": dl_res["risk_tier"],
+                    "rule_risk_tier": rule_res["rule_risk_tier"],
+                    "needs_human_review": bool(rule_res["needs_human_review"]),
+                    "borderline_uncertainty": bool(rule_res["borderline_uncertainty"]),
+                    "top_risk_factor": top_factor_str,
+                    "minimal_counterfactual_summary": cf.get("summary_vi") or cf.get("message") or "",
+                    "recommended_action": rl_res["recommended_action"],
+                    "conflict_reasons": list(rule_res.get("conflict_reasons", [])),
+                    "glucose": cleaned["Glucose"],
+                    "bmi": cleaned["BMI"],
+                    "age": cleaned["Age"],
+                }
+            )
+
+        # Clinical Triage Queue: ưu tiên (needs_human_review == True) -> risk_tier (HIGH > MODERATE > LOW) -> prob giảm dần
+        valid_entries.sort(
+            key=lambda item: (
+                1 if item["needs_human_review"] else 0,
+                tier_rank.get(item["risk_tier"] or "LOW", 0),
+                float(item["calibrated_probability"] or 0.0),
+            ),
+            reverse=True,
+        )
+        for rank, entry in enumerate(valid_entries, start=1):
+            entry["triage_rank"] = rank
+
+        all_results = [*valid_entries, *invalid_entries]
+        high_cnt = sum(1 for e in valid_entries if e["risk_tier"] == "HIGH")
+        mod_cnt = sum(1 for e in valid_entries if e["risk_tier"] == "MODERATE")
+        low_cnt = sum(1 for e in valid_entries if e["risk_tier"] == "LOW")
+        hr_cnt = sum(1 for e in valid_entries if e["needs_human_review"])
+        avg_prob = round(sum(probs_valid) / len(probs_valid), 6) if probs_valid else 0.0
+        total_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        return {
+            "status": "ok",
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "force_fallback": force_fallback,
+            "summary": {
+                "total_rows": len(work_rows),
+                "original_row_count": original_count,
+                "truncated": truncated,
+                "max_rows": cap,
+                "valid_rows": len(valid_entries),
+                "invalid_rows": len(invalid_entries),
+                "high_risk_count": high_cnt,
+                "moderate_risk_count": mod_cnt,
+                "low_risk_count": low_cnt,
+                "needs_human_review_count": hr_cnt,
+                "avg_probability": avg_prob,
+                "avg_probability_percent": round(avg_prob * 100.0, 2),
+                "total_duration_ms": total_ms,
+            },
+            "results": all_results,
         }

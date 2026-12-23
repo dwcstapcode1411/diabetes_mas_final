@@ -1,6 +1,6 @@
-# Diabetes MAS v3.5 — Hệ Đa Tác Tử Thông Minh Hỗ Trợ Sàng Lọc Đái Tháo Đường Type 2
+# Diabetes MAS v3.6 — Hệ Đa Tác Tử Thông Minh Hỗ Trợ Sàng Lọc Đái Tháo Đường Type 2
 
-> **English Summary:** *Diabetes MAS v3.5* (`diabetes_mas_final`) is an explainable, safety-critical **7-Agent Multi-Agent System** for Type 2 Diabetes screening, Minimal Counterfactual XAI, Uncertainty-Band clinical safety, 4-part Ablation verification, and 6-month adherence simulation built on the real **Pima Indians Diabetes** dataset (`768` samples, `8` biological features). It combines an **Isotonic-Calibrated MLP** (`early_stopping=True`, optimal OOF CV threshold `0.33`, vectorized Minimal Counterfactual XAI), an **ADA/WHO/Vietnam MoH Rule Engine** with **DL–Rule conflict flagging & Uncertainty Band `[0.28, 0.38]`**, a **2-Layer Hybrid Knowledge Graph + BM25/TF-IDF/RRF RAG** (`49 :KBEntity` + `12 :CohortGroup` + `75` relations on `Neo4j AuraDB Cloud` + `kb/synonyms_vi_en.json` + automatic `NetworkX` Circuit Breaker fallback), a **27-State Tabular Q-Learning agent with 6-month trajectory rollout** (`5,000` episodes), **Dual-Mode Explanation (`Template` ↔ `LLM + CitationCritic`)**, an **`AbstentionGuardrail`** (`POST /api/ask`), **Persistent `:AuditLog` + `GET /health`**, and a Flask Web Dashboard backed by `pytest` (**22/22 PASSED**).
+> **English Summary:** *Diabetes MAS v3.6* (`diabetes_mas_final`) is an explainable, safety-critical **7-Agent Multi-Agent System** for Type 2 Diabetes screening, Minimal Counterfactual XAI, Batch Clinical Triage CSV, Dynamic PDF/TXT RAG Ingestion, 4-part Ablation verification, and 6-month adherence simulation built on the real **Pima Indians Diabetes** dataset (`768` samples, `8` biological features). It combines an **Isotonic-Calibrated MLP** (`early_stopping=True`, optimal OOF CV threshold `0.33`), an **ADA/WHO/Vietnam MoH Rule Engine** with **DL–Rule conflict flagging & Uncertainty Band `[0.28, 0.38]`**, a **2-Layer Hybrid Knowledge Graph + Dynamic BM25/TF-IDF/RRF RAG** (`49 :KBEntity` + `12 :CohortGroup` + `75` relations on `Neo4j AuraDB Cloud` + `kb/synonyms_vi_en.json` + session `.pdf`/`.txt` upload `[U1]`–`[U5]` + `NetworkX` fallback), a **27-State Tabular Q-Learning agent with 6-month rollout** (`5,000` episodes), **Dual-Endpoint Gemini LLM (`Vertex AI Express` / `AI Studio`) + `CitationCritic`**, **Batch Clinical Triage (`POST /api/batch_assess`)**, **`AbstentionGuardrail` (`POST /api/ask`)**, **Persistent `:AuditLog` + `GET /health`**, and a Flask Web Dashboard backed by `pytest` (**26/26 PASSED**).
 
 ---
 
@@ -67,7 +67,7 @@ diabetes_mas_final/
 │   └── index.html                     # Giao diện Web Flask (vis-network, Chart.js, Outage Switch, In PDF A4)
 ├── tests/
 │   ├── test_features.py               # 4 tests: schema, chống rò rỉ dữ liệu & validation sinh học
-│   └── test_mas.py                    # 18 tests: AgentMessage, xung đột, uncertainty, counterfactual, cohort, guardrail, BM25+RRF, 27-state RL, CitationCritic, health
+│   └── test_mas.py                    # 22 tests: AgentMessage, xung đột, uncertainty, counterfactual, cohort, guardrail, BM25+RRF, 27-state RL, Dual-Endpoint Gemini, Batch CSV, Dynamic RAG, health
 ├── logs/                              # Chứa logs/audit.jsonl ghi nhận an toàn đa luồng
 ├── Dockerfile & render.yaml           # Cấu hình triển khai Cloud (Render / Hugging Face Spaces)
 ├── intent_guardrail.py                # Cổng phân loại ý định & chống suy đoán (AbstentionGuardrail)
@@ -82,7 +82,7 @@ diabetes_mas_final/
 ├── rl_agent.py                        # Tác tử RL mô phỏng (Tabular Q-Learning 9 states x 5 actions)
 ├── agents.py                          # Cài đặt hệ 7 Agents, Counterfactual XAI & CoordinatorAgent
 ├── evaluate_mas.py                    # Benchmark toàn hệ thống trên 50 ca bệnh thực tế
-├── app.py                             # Flask API (GET /, /health, /api/audit, /api/metrics; POST /api/assess, /api/ask)
+├── app.py                             # Flask API (/, /health, /api/assess, /api/ask, /api/batch_assess, /api/batch_sample_csv, /api/kb/upload, /api/kb/docs, /api/kb/custom, /api/audit, /api/metrics)
 ├── requirements.txt
 ├── README.md
 └── REPORT_V2.md                       # Báo cáo kỹ thuật đầy đủ 9 chương
@@ -132,7 +132,7 @@ python evaluate_ablation.py
 python rl_agent.py
 python evaluate_mas.py
 
-# 5. Kiểm thử toàn bộ hệ thống (22/22 PASSED)
+# 5. Kiểm thử toàn bộ hệ thống (26/26 PASSED)
 python -m pytest -v
 
 # 6. Khởi động Web Dashboard tại http://127.0.0.1:5000
@@ -170,7 +170,7 @@ python app.py
 | Độ trễ tổng (Avg / Median / P95) | **`225.608 / 195.120 / 260.982 ms`** | **`42.804 / 39.885 / 50.587 ms`** |
 | Độ trễ TB `KGRAGAgent` (2-Layer KG + BM25/RRF) | **`187.384 ms`** | **`12.493 ms`** |
 | RL 27 Trạng thái + Quỹ đạo 6 tháng (`rl_agent.py`, 5,000 episodes) | `Mean Episode Reward = 80.2673` | `Mean Episode Reward = 80.2673` |
-| Kiểm thử tự động (`python -m pytest -v`) | **`22/22 test cases PASSED`** | **`22/22 test cases PASSED`** |
+| Kiểm thử tự động (`python -m pytest -v`) | **`26/26 test cases PASSED`** | **`26/26 test cases PASSED`** |
 
 ---
 

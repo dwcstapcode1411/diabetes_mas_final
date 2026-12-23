@@ -608,8 +608,8 @@
   <div class="container">
     <header>
       <div class="brand">
-        <h1>Diabetes MAS v3.5 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
-        <p>AgentMessage v2.0 • Calibrated MLP + Counterfactual XAI • 2-Layer KG + BM25/RRF Hybrid RAG • 27-State RL (6m Rollout) • Dual-Mode Explanation + CitationCritic</p>
+        <h1>Diabetes MAS v3.6 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
+        <p>AgentMessage v2.0 • Calibrated MLP + Counterfactual XAI • 2-Layer KG + Dynamic PDF/TXT BM25/RRF • Batch Clinical Triage CSV • 27-State RL • Live Gemini + CitationCritic</p>
       </div>
       <div class="header-actions no-print">
         <button type="button" class="btn" id="btnPrintReport" disabled onclick="window.print()">🖨️ Xuất Phiếu Sàng lọc (PDF)</button>
@@ -1091,6 +1091,70 @@
           <p style="font-size:0.85rem; color:var(--muted);">Chưa có models/mas_benchmark.json. Hãy chạy <code>python evaluate_mas.py</code>.</p>
           {% endif %}
         </div>
+
+        <!-- Khối Sàng lọc Hàng loạt theo Lô CSV (Batch Clinical Triage - v3.6) -->
+        <div id="batchTriageCard" class="card no-print">
+          <div class="card-title">
+            <span>🏥 Sàng lọc Hàng loạt theo Lô CSV (Batch Clinical Triage • Tối đa 50 ca)</span>
+            <span id="batchStatusBadge" class="badge badge-source">POST /api/batch_assess</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
+            <a class="btn" href="/api/batch_sample_csv" download="sample_batch_patients.csv" style="text-decoration:none;">
+              📥 Tải CSV mẫu (12 ca)
+            </a>
+            <input type="file" id="batchCsvFile" accept=".csv" style="font-size:0.86rem;" />
+            <button type="button" class="btn" id="btnRunBatch" style="background:var(--primary); color:#fff; border-color:var(--primary);">
+              ⚡ Chạy Sàng lọc Lô
+            </button>
+            <button type="button" class="btn hidden" id="btnExportBatchCsv">
+              💾 Xuất kết quả Triage (.csv)
+            </button>
+          </div>
+          <div id="batchErrorBox" class="alert-error-box hidden" style="margin-bottom:10px;"></div>
+          <div id="batchResultsWrap" class="hidden">
+            <div class="kpi-grid">
+              <div class="kpi-box"><small>Tổng số ca xử lý</small><strong id="kpiBatchTotal">0</strong></div>
+              <div class="kpi-box"><small>Nguy cơ CAO (HIGH)</small><strong id="kpiBatchHigh" style="color:var(--high);">0</strong></div>
+              <div class="kpi-box"><small>Cần Bác sĩ Duyệt</small><strong id="kpiBatchReview" style="color:var(--moderate);">0</strong></div>
+              <div class="kpi-box"><small>Ca Lỗi Dữ liệu</small><strong id="kpiBatchInvalid">0</strong></div>
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Hạng ưu tiên</th>
+                    <th>Mã BN</th>
+                    <th>Xác suất DL</th>
+                    <th>Tầng nguy cơ</th>
+                    <th>Human Review</th>
+                    <th>Yếu tố nguy cơ chính</th>
+                    <th>Gợi ý Phản thực / Lỗi</th>
+                  </tr>
+                </thead>
+                <tbody id="batchTriageTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Khối Nạp Phác đồ PDF/TXT Động vào Hybrid RAG (Dynamic RAG Ingestion - v3.6) -->
+        <div id="dynamicRagCard" class="card no-print">
+          <div class="card-title">
+            <span>📚 Nạp Tài liệu Phác đồ Bổ sung (Dynamic PDF/TXT Hybrid RAG)</span>
+            <span id="kbDocsCountBadge" class="badge badge-source">Đang tải...</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+            <input type="file" id="kbUploadFile" accept=".pdf,.txt" style="font-size:0.86rem;" />
+            <button type="button" class="btn" id="btnUploadKbDoc" style="background:var(--primary); color:#fff; border-color:var(--primary);">
+              📤 Nạp vào Hybrid RAG
+            </button>
+            <button type="button" class="btn" id="btnResetKbCustom">
+              🗑️ Reset Tài liệu Tùy chỉnh
+            </button>
+          </div>
+          <div id="kbUploadFeedback" style="font-size:0.84rem; margin-bottom:8px;"></div>
+          <div id="kbActiveDocsList" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+        </div>
       </section>
     </div>
   </div>
@@ -1569,6 +1633,7 @@
     window.addEventListener("DOMContentLoaded", () => {
       loadRecentAuditLogs();
       loadAblationAndCharts();
+      loadKbDocs();
     });
 
     document.getElementById("assessForm").addEventListener("submit", async (e) => {
@@ -2082,6 +2147,175 @@
       if (ev.key === "Enter") {
         ev.preventDefault();
         submitAskQuestion();
+      }
+    });
+
+    // --- Batch Clinical Triage CSV (v3.6) ---
+    let latestBatchResults = null;
+
+    document.getElementById("btnRunBatch").addEventListener("click", async () => {
+      const fileInput = document.getElementById("batchCsvFile");
+      const errBox = document.getElementById("batchErrorBox");
+      const wrap = document.getElementById("batchResultsWrap");
+      const btn = document.getElementById("btnRunBatch");
+      const badge = document.getElementById("batchStatusBadge");
+      const exportBtn = document.getElementById("btnExportBatchCsv");
+
+      errBox.classList.add("hidden");
+      if (!fileInput.files || !fileInput.files.length) {
+        errBox.textContent = "Vui lòng chọn một tệp .csv (hoặc bấm 'Tải CSV mẫu (12 ca)' ở trên).";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append("file", fileInput.files[0]);
+      btn.disabled = true;
+      btn.textContent = "Đang sàng lọc lô...";
+      try {
+        const resp = await fetch("/api/batch_assess", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok || data.status !== "ok") {
+          wrap.classList.add("hidden");
+          exportBtn.classList.add("hidden");
+          errBox.textContent = (data.errors || ["Lỗi xử lý tệp CSV."]).join(" | ");
+          errBox.classList.remove("hidden");
+          return;
+        }
+        latestBatchResults = data;
+        const s = data.summary;
+        badge.textContent = `Hoàn tất ${s.total_rows} ca trong ${Number(s.total_duration_ms).toFixed(1)} ms`;
+        document.getElementById("kpiBatchTotal").textContent = `${s.valid_rows}/${s.total_rows}`;
+        document.getElementById("kpiBatchHigh").textContent = s.high_risk_count;
+        document.getElementById("kpiBatchReview").textContent = s.needs_human_review_count;
+        document.getElementById("kpiBatchInvalid").textContent = s.invalid_rows;
+
+        document.getElementById("batchTriageTableBody").innerHTML = (data.results || []).map(r => {
+          if (r.status === "INVALID") {
+            return `
+              <tr style="background:var(--surface-alt); opacity:0.85;">
+                <td><span class="badge badge-source">N/A</span></td>
+                <td><strong>${escapeHtml(r.patient_id)}</strong></td>
+                <td>—</td>
+                <td><span class="badge badge-high">INVALID</span></td>
+                <td>—</td>
+                <td>—</td>
+                <td style="color:var(--high); font-size:0.8rem;">${escapeHtml((r.errors || []).join("; "))}</td>
+              </tr>
+            `;
+          }
+          const urgentBg = r.needs_human_review
+            ? "background:var(--moderate-bg);"
+            : (r.risk_tier === "HIGH" ? "background:var(--high-bg);" : "");
+          return `
+            <tr style="${urgentBg}">
+              <td><strong>#${r.triage_rank}</strong></td>
+              <td><strong>${escapeHtml(r.patient_id)}</strong></td>
+              <td><strong>${Number(r.calibrated_probability_percent).toFixed(2)}%</strong></td>
+              <td><span class="badge ${tierClass(r.risk_tier)}">${escapeHtml(r.risk_tier)}</span></td>
+              <td>${r.needs_human_review ? '<span class="badge badge-high">CẦN DUYỆT</span>' : '<span class="badge badge-low">OK</span>'}</td>
+              <td style="font-size:0.82rem;">${escapeHtml(r.top_risk_factor || "")}</td>
+              <td style="font-size:0.8rem; color:var(--muted);">${escapeHtml((r.conflict_reasons && r.conflict_reasons.length ? r.conflict_reasons[0] : r.minimal_counterfactual_summary) || "")}</td>
+            </tr>
+          `;
+        }).join("");
+
+        wrap.classList.remove("hidden");
+        exportBtn.classList.remove("hidden");
+      } catch (err) {
+        errBox.textContent = "Lỗi kết nối /api/batch_assess: " + err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⚡ Chạy Sàng lọc Lô";
+      }
+    });
+
+    document.getElementById("btnExportBatchCsv").addEventListener("click", () => {
+      if (!latestBatchResults || !latestBatchResults.results) return;
+      const cols = [
+        "triage_rank", "patient_id", "status", "calibrated_probability",
+        "risk_tier", "needs_human_review", "borderline_uncertainty",
+        "top_risk_factor", "recommended_action", "minimal_counterfactual_summary"
+      ];
+      const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = [
+        cols.join(","),
+        ...latestBatchResults.results.map(r => cols.map(c => csvEscape(r[c])).join(","))
+      ];
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "clinical_triage_results.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // --- Dynamic RAG Document Ingestion (v3.6) ---
+    async function loadKbDocs() {
+      const listEl = document.getElementById("kbActiveDocsList");
+      const badge = document.getElementById("kbDocsCountBadge");
+      try {
+        const resp = await fetch("/api/kb/docs");
+        const data = await resp.json();
+        const base = data.base_documents || [];
+        const custom = data.custom_documents || [];
+        badge.textContent = `${base.length} gốc + ${custom.length} tùy chỉnh (${data.total_chunks_indexed} chunks)`;
+        listEl.innerHTML = [
+          ...base.map(d => `<span class="badge badge-source">[${escapeHtml(d.source_id)}] ${escapeHtml(d.filename)} (${d.chunks_count} đoạn)</span>`),
+          ...custom.map(d => `<span class="badge badge-low">[${escapeHtml(d.source_id)}] ${escapeHtml(d.filename)} (${d.chunks_count} đoạn • Phiên)</span>`)
+        ].join("");
+      } catch (err) {
+        badge.textContent = "Lỗi tải danh sách tài liệu";
+      }
+    }
+
+    document.getElementById("btnUploadKbDoc").addEventListener("click", async () => {
+      const fileInput = document.getElementById("kbUploadFile");
+      const fb = document.getElementById("kbUploadFeedback");
+      const btn = document.getElementById("btnUploadKbDoc");
+      if (!fileInput.files || !fileInput.files.length) {
+        fb.style.color = "var(--high)";
+        fb.textContent = "Vui lòng chọn tệp phác đồ .pdf hoặc .txt (<= 2 MB).";
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", fileInput.files[0]);
+      btn.disabled = true;
+      btn.textContent = "Đang lập chỉ mục...";
+      try {
+        const resp = await fetch("/api/kb/upload", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok || data.status !== "ok") {
+          fb.style.color = "var(--high)";
+          fb.textContent = "Lỗi nạp tài liệu: " + (data.errors || ["Không xác định"]).join(" | ");
+          return;
+        }
+        fb.style.color = "var(--low)";
+        fb.textContent = `✓ Đã nạp [${data.source_id}] ${data.filename} (${data.chunks_added} đoạn văn bản) vào chỉ mục Hybrid BM25 + TF-IDF.`;
+        fileInput.value = "";
+        loadKbDocs();
+      } catch (err) {
+        fb.style.color = "var(--high)";
+        fb.textContent = "Lỗi kết nối /api/kb/upload: " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "📤 Nạp vào Hybrid RAG";
+      }
+    });
+
+    document.getElementById("btnResetKbCustom").addEventListener("click", async () => {
+      const fb = document.getElementById("kbUploadFeedback");
+      try {
+        const resp = await fetch("/api/kb/custom", { method: "DELETE" });
+        const data = await resp.json();
+        fb.style.color = "var(--muted)";
+        fb.textContent = `Đã xóa ${data.cleared_documents || 0} tài liệu tùy chỉnh và khôi phục kho tri thức gốc [S1]–[S3].`;
+        loadKbDocs();
+      } catch (err) {
+        fb.style.color = "var(--high)";
+        fb.textContent = "Lỗi reset tài liệu: " + err.message;
       }
     });
   </script>

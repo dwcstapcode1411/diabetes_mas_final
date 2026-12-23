@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+from unittest.mock import MagicMock, patch
 
 import config
 from agents import CitationCritic, CoordinatorAgent, KGRAGAgent
@@ -820,3 +822,201 @@ def test_llm_critic_mode_graceful_fallback_without_api_key(tmp_path, monkeypatch
         assert len(data["rl_simulation"]["trajectory_6m"]["months"]) == 7
     finally:
         coordinator.kg_agent.kg_client.close()
+
+
+def test_gemini_dual_endpoint_selection_and_mock_success(tmp_path, monkeypatch) -> None:
+    """Test 19 (v3.6): Khóa AQ. chọn aiplatform.googleapis.com, khóa AIza chọn generativelanguage.googleapis.com."""
+    audit_file = tmp_path / "audit_gemini_mock.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+
+    sample_patient = {
+        "Pregnancies": 2,
+        "Glucose": 148,
+        "BloodPressure": 84,
+        "SkinThickness": 30,
+        "Insulin": 150,
+        "BMI": 32.1,
+        "DiabetesPedigreeFunction": 0.55,
+        "Age": 46,
+    }
+
+    fake_response_json = json.dumps(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "text": (
+                                    "Kết quả sàng lọc cho thấy nguy cơ tăng cao dựa trên Glucose và BMI [S1][S2]. "
+                                    "Khuyến nghị bác sĩ chuyên khoa thẩm định trực tiếp và làm thêm xét nghiệm HbA1c/OGTT; "
+                                    "hệ thống không tự ý kê đơn thuốc [S3]."
+                                )
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    ).encode("utf-8")
+
+    def make_mock_urlopen(captured_urls: list[str]):
+        def _fake_urlopen(req, timeout=12.0):
+            captured_urls.append(req.full_url)
+            cm = MagicMock()
+            cm.__enter__.return_value.read.return_value = fake_response_json
+            return cm
+
+        return _fake_urlopen
+
+    try:
+        # 1. Khóa tiền tố AQ. -> ưu tiên Vertex AI Express (aiplatform.googleapis.com)
+        urls_aq: list[str] = []
+        monkeypatch.setenv("GEMINI_API_KEY", "AQ.fake_vertex_express_key_for_unit_test")
+        monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+        with patch("urllib.request.urlopen", side_effect=make_mock_urlopen(urls_aq)):
+            res_aq = coordinator.assess(
+                sample_patient, force_fallback=True, explanation_mode="llm_critic"
+            )
+        assert urls_aq and "aiplatform.googleapis.com" in urls_aq[0]
+        assert res_aq["explanation"]["actual_mode"] == "llm_critic"
+        assert res_aq["explanation"]["llm_endpoint_used"] == "vertex_ai_express"
+        assert res_aq["explanation"]["critic_report"]["passed"] is True
+
+        # 2. Khóa tiền tố AIza -> ưu tiên AI Studio (generativelanguage.googleapis.com)
+        urls_aiza: list[str] = []
+        monkeypatch.setenv("GEMINI_API_KEY", "AIzaFakeStudioKeyForUnitTest123456")
+        with patch("urllib.request.urlopen", side_effect=make_mock_urlopen(urls_aiza)):
+            res_aiza = coordinator.assess(
+                sample_patient, force_fallback=True, explanation_mode="llm_critic"
+            )
+        assert urls_aiza and "generativelanguage.googleapis.com" in urls_aiza[0]
+        assert res_aiza["explanation"]["actual_mode"] == "llm_critic"
+        assert res_aiza["explanation"]["llm_endpoint_used"] == "ai_studio"
+        assert res_aiza["explanation"]["critic_report"]["passed"] is True
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_batch_assess_csv_triage_priority_and_invalid_row(tmp_path) -> None:
+    """Test 20 (v3.6): POST /api/batch_assess xếp hạng ưu tiên needs_human_review/HIGH lên đầu và tách dòng lỗi BMI=500."""
+    audit_file = tmp_path / "audit_batch.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    csv_content = (
+        "patient_id,Pregnancies,Glucose,BloodPressure,SkinThickness,Insulin,BMI,DiabetesPedigreeFunction,Age,adherence_level\n"
+        "P_LOW,1,92,68,20,85,22.4,0.22,26,GOOD\n"
+        "P_INVALID,1,110,70,22,85,500,0.35,32,AVERAGE\n"
+        "P_HIGH,5,192,88,36,220,37.8,1.10,50,POOR\n"
+        "P_CONFLICT,0,165,58,12,25,18.5,0.08,21,AVERAGE\n"
+    ).encode("utf-8")
+
+    try:
+        # Kiểm tra thêm endpoint tải CSV mẫu 12 ca
+        resp_sample = client.get("/api/batch_sample_csv")
+        assert resp_sample.status_code == 200
+        assert "sample_batch_patients.csv" in resp_sample.headers.get("Content-Disposition", "")
+        assert "BN_012_INVALID_BMI" in resp_sample.get_data(as_text=True)
+
+        # Kiểm tra POST /api/batch_assess qua multipart/form-data
+        resp = client.post(
+            "/api/batch_assess",
+            data={"file": (io.BytesIO(csv_content), "triage_test.csv")},
+            content_type="multipart/form-data",
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["status"] == "ok"
+        summary = data["summary"]
+        assert summary["total_rows"] == 4
+        assert summary["valid_rows"] == 3
+        assert summary["invalid_rows"] == 1
+        assert summary["needs_human_review_count"] >= 1
+
+        results = data["results"]
+        # Ca đầu tiên phải là ca cần bác sĩ duyệt (P_CONFLICT) hoặc nguy cơ cao nhất
+        assert results[0]["patient_id"] == "P_CONFLICT"
+        assert results[0]["needs_human_review"] is True
+        assert results[0]["triage_rank"] == 1
+        # Ca HIGH xếp trên ca LOW
+        valid_ids = [r["patient_id"] for r in results if r["status"] == "VALID"]
+        assert valid_ids.index("P_HIGH") < valid_ids.index("P_LOW")
+        # Dòng BMI=500 bị gắn INVALID an toàn ở cuối
+        invalid_row = next(r for r in results if r["patient_id"] == "P_INVALID")
+        assert invalid_row["status"] == "INVALID"
+        assert any("BMI" in e for e in invalid_row["errors"])
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_dynamic_rag_upload_and_reset_flow(tmp_path) -> None:
+    """Test 21 (v3.6): Nạp phác đồ TXT động (U1) -> truy xuất qua POST /api/ask -> DELETE /api/kb/custom dọn sạch."""
+    audit_file = tmp_path / "audit_dyn_rag.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    custom_txt = (
+        "PHÁC ĐỒ BỔ SUNG NỘI BỘ 2026: Phác đồ SGLT2i thử nghiệm đặc hiệu 2026 dành cho bệnh nhân "
+        "đái tháo đường kèm bảo vệ tim mạch và thận theo theo dõi chuyên khoa Nội tiết.\n"
+    ).encode("utf-8")
+
+    try:
+        # 1. Upload .txt -> trả về U1
+        resp_up = client.post(
+            "/api/kb/upload",
+            data={"file": (io.BytesIO(custom_txt), "phac_do_sglt2i_2026.txt")},
+            content_type="multipart/form-data",
+        )
+        assert resp_up.status_code == 200
+        up_data = resp_up.get_json()
+        assert up_data["status"] == "ok"
+        assert up_data["source_id"] == "U1"
+        assert up_data["chunks_added"] >= 1
+
+        # 2. Kiểm tra GET /api/kb/docs liệt kê cả S1-S3 và U1
+        resp_docs = client.get("/api/kb/docs")
+        assert resp_docs.status_code == 200
+        docs_info = resp_docs.get_json()
+        assert "U1" in docs_info["active_sources"]
+
+        # 3. Hỏi qua POST /api/ask với từ khóa đặc thù -> truy xuất được đoạn văn gắn nguồn U1
+        resp_ask = client.post(
+            "/api/ask",
+            json={
+                "question": "Thông tin về phác đồ SGLT2i thử nghiệm đặc hiệu 2026 là gì?",
+                "force_fallback": True,
+            },
+        )
+        assert resp_ask.status_code == 200
+        ask_data = resp_ask.get_json()
+        assert any(p["source_id"] == "U1" for p in ask_data["doc_passages"])
+
+        # 4. Reset tài liệu tùy chỉnh -> dọn sạch U1
+        resp_del = client.delete("/api/kb/custom")
+        assert resp_del.status_code == 200
+        del_data = resp_del.get_json()
+        assert del_data["cleared_documents"] == 1
+        assert "U1" not in del_data["active_sources"]
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_citation_critic_allows_uploaded_source_and_blocks_fake_u_source() -> None:
+    """Test 22 (v3.6): CitationCritic cho qua [U1] hợp lệ và chặn nguồn giả [U9]."""
+    critic = CitationCritic()
+    allowed = {"S1", "S2", "U1"}
+
+    # [U1] có trong allowed_sources -> PASS
+    ok_text = "Theo hướng dẫn chuẩn [S1] và phác đồ bổ sung phiên tải lên [U1], cần theo dõi định kỳ."
+    res_ok = critic.audit(ok_text, allowed_sources=allowed, needs_human_review=False)
+    assert res_ok["passed"] is True
+    assert "U1" in res_ok["found_sources"]
+
+    # [U9] không có trong allowed_sources -> BLOCKED
+    fake_u_text = "Theo tài liệu [S1] và tài liệu giả định [U9], nguy cơ ở mức trung bình."
+    res_bad = critic.audit(fake_u_text, allowed_sources=allowed, needs_human_review=False)
+    assert res_bad["passed"] is False
+    assert res_bad["checks"]["grounding"] is False

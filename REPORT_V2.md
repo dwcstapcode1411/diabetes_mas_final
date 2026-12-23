@@ -277,8 +277,13 @@ Song song đó, `PredictionDLAgent.compute_minimal_counterfactual()` tính toán
 ## CHƯƠNG 8. TRIỂN KHAI HỆ THỐNG, BENCHMARK 50 BỆNH ÁN & KIỂM THỬ TỰ ĐỘNG
 
 ### 8.1. Ứng dụng Web Flask (`app.py`, `templates/index.html`)
-- Backend Flask cung cấp 6 route: `GET /`, `POST /api/assess` (chuẩn hóa `adherence_level`, hỗ trợ `force_fallback` mô phỏng sự cố Neo4j theo từng request, bọc `try...except` trả HTTP `500` nếu lỗi nội bộ, HTTP `400` nếu lỗi validation), `POST /api/ask` (hỏi đáp tự do có **`AbstentionGuardrail`** chống suy đoán thiếu dữ liệu), `GET /api/audit` (dùng `collections.deque(maxlen=limit)` đọc `logs/audit.jsonl` và tự động fallback sang `:AuditLog` bền vững trên Neo4j AuraDB kèm trường `audit_source`), `GET /health` (trả `status`, `model_ready`, `neo4j_status`, `kb_entities_count`, `uptime_seconds`), và `GET /api/metrics`.
-- Giao diện hỗ trợ **Dark/Light mode**, **3 Quick Demo Presets**, công tắc **`Simulate Neo4j Outage (Demo Fallback)`**, thẻ **Minimal Counterfactual XAI**, **Interactive Subgraph Viewer (`vis-network`)** kèm **Bằng chứng Dịch tễ Cohort 2 lớp**, khung **Hỏi đáp Lâm sàng & Demo `AbstentionGuardrail`**, bảng **Ablation Study + 2 biểu đồ tương tác (`Chart.js`)**, nút **Raw Agent Messages (JSON)** và nút **`🖨️ Xuất Phiếu Sàng lọc (PDF)`** chuẩn A4 (`@media print`).
+- Backend Flask cung cấp đầy đủ các route v3.6:
+  - `GET /`, `GET /health`, `GET /api/metrics`, `GET /api/audit` (dùng `collections.deque(maxlen=limit)` đọc `logs/audit.jsonl` và tự động fallback sang `:AuditLog` bền vững trên Neo4j AuraDB kèm trường `audit_source`).
+  - `POST /api/assess`: Đánh giá 1 bệnh nhân, hỗ trợ `force_fallback` (mô phỏng sự cố Neo4j) và `explanation_mode` (`template` ↔ `llm_critic` Dual-Endpoint Vertex AI Express / AI Studio + `CitationCritic`).
+  - `POST /api/ask`: Hỏi đáp lâm sàng tự do có **`AbstentionGuardrail`**.
+  - `POST /api/batch_assess` & `GET /api/batch_sample_csv`: **Sàng lọc hàng loạt theo lô CSV (Batch Clinical Triage)** tối đa 50 bệnh nhân/lượt, tách riêng dòng lỗi dữ liệu (`INVALID`) và tự động xếp hạng ưu tiên khám (`needs_human_review` → `HIGH` → `MODERATE` → `LOW` → xác suất giảm dần).
+  - `POST /api/kb/upload`, `GET /api/kb/docs`, `DELETE /api/kb/custom`: **Nạp phác đồ PDF/TXT động (`Dynamic RAG Ingestion`)** sử dụng `pypdf` gọn nhẹ, cắt đoạn `500` ký tự (`overlap=100`), gán mã `[U1]`–`[U5]`, tái lập chỉ mục BM25 + TF-IDF trong RAM mà không ảnh hưởng kho tri thức chuẩn `S1`–`S3`.
+- Giao diện hỗ trợ **Dark/Light mode**, **3 Quick Demo Presets**, công tắc **`Simulate Neo4j Outage`**, bộ chọn **`Template Mode` ↔ `LLM + CitationCritic`**, thẻ **Minimal Counterfactual XAI**, **Interactive Subgraph Viewer (`vis-network`)** + **Cohort 2 lớp**, **Biểu đồ Quỹ đạo 6 tháng RL**, khung **Hỏi đáp & Demo `AbstentionGuardrail`**, khối **Batch Clinical Triage CSV** (tải mẫu 12 ca, chạy lô, xuất CSV), khối **Dynamic PDF/TXT RAG Ingestion**, bảng **Ablation Study 1–4 + biểu đồ `Chart.js`**, **Raw Agent Messages (JSON)** và **`🖨️ Xuất Phiếu Sàng lọc (PDF)`**.
 
 ### 8.2. Kết quả Benchmark 50 bệnh án trên Neo4j AuraDB Live vs Local Fallback (`models/mas_benchmark.json`)
 Kết quả benchmark toàn hệ thống 7 Agents (bản **v3.5**, tích hợp Hybrid BM25+TF-IDF+RRF, 27-State RL + Quỹ đạo 6 tháng, Counterfactual XAI, Uncertainty Band, CitationCritic, 2-Layer Cohort KG và ghi `:AuditLog` bền vững trên **Neo4j AuraDB Cloud `83377747`**) trên **50 mẫu bệnh án hợp lệ phân tầng** từ `data/diabetes_dataset.csv` (`python evaluate_mas.py`):
@@ -305,20 +310,20 @@ Kết quả benchmark toàn hệ thống 7 Agents (bản **v3.5**, tích hợp H
 | `MonitoringAgent` (TB) | `0.021 ms` | `0.020 ms` |
 
 ### 8.3. Kết quả kiểm thử tự động (`python -m pytest -v`)
-Toàn bộ **22/22 test cases** đều đạt trạng thái **PASSED** (`22 passed in 22.08s`):
+Toàn bộ **26/26 test cases** đều đạt trạng thái **PASSED** (`26 passed in 22.52s`):
 - **`tests/test_features.py` (4/4 PASSED)**
-- **`tests/test_mas.py` (18/18 PASSED):** Bao gồm toàn bộ 14 test cases bản v3.2 và 4 test cases mới của v3.5:
-  - `test_hybrid_bm25_rrf_symptom_retrieval`: Xác nhận truy vấn triệu chứng đời thường tiếng Việt trả về `retrieval_method == "hybrid_bm25_tfidf_rrf"`, `rrf_score > 0` và truy xuất được tài liệu `S2`/`S3`.
-  - `test_rl_27_states_and_6_month_trajectory`: Xác nhận Q-table có đủ 27 trạng thái (`5,000` episodes), `simulate_6_month_trajectory()` trả đủ 7 mốc (Tháng 0–6) và xác suất tháng 6 của `GOOD` thấp hơn `POOR`.
-  - `test_citation_critic_blocks_unsafe_prescription_and_hallucinated_source`: Xác nhận `CitationCritic` chặn đúng văn bản bịa nguồn `[S9]` hoặc kê liều `"uống 500mg Metformin mỗi ngày"`, và cho qua văn bản hợp lệ.
-  - `test_llm_critic_mode_graceful_fallback_without_api_key`: Gọi `POST /api/assess` với `explanation_mode="llm_critic"` khi không có `GEMINI_API_KEY`, xác nhận HTTP `200`, `actual_mode == "template_fallback"` và `critic_report["passed"] == True`.
+- **`tests/test_mas.py` (22/22 PASSED):** Bao gồm toàn bộ 18 test cases bản v3.5 và 4 test cases mới của v3.6:
+  - `test_gemini_dual_endpoint_selection_and_mock_success`: Kiểm tra định tuyến Dual-Endpoint (`AQ.` → `aiplatform.googleapis.com`, `AIza...` → `generativelanguage.googleapis.com`) và `actual_mode == "llm_critic"` khi vượt qua `CitationCritic`.
+  - `test_batch_assess_csv_triage_priority_and_invalid_row`: Kiểm tra `POST /api/batch_assess` + `GET /api/batch_sample_csv` xếp hạng ưu tiên `needs_human_review` / `HIGH` lên đầu và đánh dấu an toàn dòng sai miền `BMI=500` là `INVALID`.
+  - `test_dynamic_rag_upload_and_reset_flow`: Kiểm tra nạp tệp `.txt` lên `POST /api/kb/upload` (gán `U1`), truy xuất thành công đoạn `U1` qua `POST /api/ask`, và dọn sạch bằng `DELETE /api/kb/custom`.
+  - `test_citation_critic_allows_uploaded_source_and_blocks_fake_u_source`: Kiểm tra `CitationCritic` cho qua `[U1]` hợp lệ và chặn nguồn giả `[U9]`.
 
 ---
 
 ## CHƯƠNG 9. KẾT LUẬN, HẠN CHẾ & HƯỚNG PHÁT TRIỂN
 
 ### 9.1. Kết luận
-Dự án `diabetes_mas_final` đã hoàn thiện lên phiên bản **v3.5**: `MLP Calibrated` (`optimal_threshold = 0.33`, `ROC-AUC = 0.816111`, `F1 = 0.691176`, `Recall = 0.870370`, **Minimal Counterfactual XAI**, **Uncertainty Band `[0.28, 0.38]`** nâng `Effective Recall = 90.74%`), **4 thực nghiệm Ablation Study** (nổi bật: Hybrid BM25 + TF-IDF + RRF + `kb/synonyms_vi_en.json` nâng truy xuất tài liệu EN trên triệu chứng đời thường từ `1/30` lên **`24/30` — 10/10 câu hỏi**), **Đồ thị Tri thức 2 lớp** (`49 :KBEntity` + `12 :CohortGroup` + `75` quan hệ) trên **Neo4j AuraDB Cloud** (`225.608 ms` TB) có chuyển mạch **Local Graph Fallback** (`42.804 ms` TB), **27-State RL + Quỹ đạo 6 tháng** (`Mean Episode Reward = 80.2673`), **Dual-Mode Explanation (`Template` ↔ `LLM + CitationCritic`)**, **AbstentionGuardrail (`POST /api/ask`)**, **Persistent `:AuditLog`**, `GET /health` và bộ kiểm thử `pytest` **22/22 PASSED**.
+Dự án `diabetes_mas_final` đã hoàn thiện lên phiên bản **v3.6**: `MLP Calibrated` (`optimal_threshold = 0.33`, `ROC-AUC = 0.816111`, `F1 = 0.691176`, `Recall = 0.870370`, **Minimal Counterfactual XAI**, **Uncertainty Band `[0.28, 0.38]`** nâng `Effective Recall = 90.74%`), **4 thực nghiệm Ablation Study** (Hybrid BM25 + TF-IDF + RRF + `kb/synonyms_vi_en.json` nâng truy xuất tài liệu EN trên triệu chứng đời thường từ `1/30` lên **`24/30` — 10/10 câu hỏi**), **Đồ thị Tri thức 2 lớp** (`49 :KBEntity` + `12 :CohortGroup` + `75` quan hệ) trên **Neo4j AuraDB Cloud** (`225.608 ms` TB) có chuyển mạch **Local Graph Fallback** (`42.804 ms` TB), **27-State RL + Quỹ đạo 6 tháng** (`Mean Episode Reward = 80.2673`), **Dual-Endpoint Gemini LLM + CitationCritic** có fallback an toàn, **Batch Clinical Triage CSV** (`<= 50` ca/lượt), **Dynamic PDF/TXT RAG Ingestion (`U1`–`U5`)**, **AbstentionGuardrail (`POST /api/ask`)**, **Persistent `:AuditLog`**, `GET /health` và bộ kiểm thử `pytest` **26/26 PASSED**.
 
 ### 9.2. Hạn chế hiện tại
 1. **Quy mô và độ thiếu dữ liệu của tập Pima (768 mẫu):** Cột `Insulin` có `374/768` mẫu bằng `0` (`48.7%`) và `SkinThickness` có `227/768` mẫu bằng `0` (`29.6%`), đồng thời thiếu `HbA1c` và đường huyết đói chuẩn hóa.
