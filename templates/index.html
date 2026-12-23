@@ -608,8 +608,8 @@
   <div class="container">
     <header>
       <div class="brand">
-        <h1>Diabetes MAS v3.2 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
-        <p>AgentMessage v2.0 • Calibrated MLP + Counterfactual XAI + Uncertainty Band • 2-Layer KG (49 Entities + Cohort Pima) • AbstentionGuardrail • RL Mô phỏng</p>
+        <h1>Diabetes MAS v3.5 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
+        <p>AgentMessage v2.0 • Calibrated MLP + Counterfactual XAI • 2-Layer KG + BM25/RRF Hybrid RAG • 27-State RL (6m Rollout) • Dual-Mode Explanation + CitationCritic</p>
       </div>
       <div class="header-actions no-print">
         <button type="button" class="btn" id="btnPrintReport" disabled onclick="window.print()">🖨️ Xuất Phiếu Sàng lọc (PDF)</button>
@@ -682,6 +682,14 @@
               <span>Simulate Neo4j Outage (Demo Fallback)</span>
             </label>
             <span class="badge badge-moderate" id="outageStatusPill">Live</span>
+          </div>
+
+          <div class="field full" style="margin-bottom:12px;">
+            <label for="explanation_mode">Chế độ Giải thích (ExplanationAgent v3.5)</label>
+            <select id="explanation_mode" name="explanation_mode">
+              <option value="template" selected>Template Mode — &lt;1ms (0% Ảo giác • Mặc định)</option>
+              <option value="llm_critic">LLM + Citation Critic Mode (Gemini REST + Tự động Fallback)</option>
+            </select>
           </div>
 
           <button type="submit" class="btn btn-primary" id="btnSubmit">
@@ -815,7 +823,7 @@
             </div>
 
             <div>
-              <strong style="font-size:0.88rem;">Trích đoạn tài liệu hướng dẫn (kb/medical_docs/ • TF-IDF Cosine):</strong>
+              <strong style="font-size:0.88rem;">Trích đoạn tài liệu hướng dẫn (kb/medical_docs/ • Hybrid BM25 + TF-IDF + RRF):</strong>
               <div id="kgDocsList" style="margin-top:6px;"></div>
             </div>
           </div>
@@ -824,18 +832,46 @@
           <div class="card">
             <div class="card-title">
               <span>4. Giải thích tổng hợp tiếng Việt (Trích dẫn [S1], [S2], [S3])</span>
-              <span id="citationsBadges" style="display:flex; flex-wrap:wrap; gap:6px;"></span>
+              <span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                <span id="criticStatusBadge" class="badge badge-low">CitationCritic: PASSED</span>
+                <span id="citationsBadges" style="display:flex; flex-wrap:wrap; gap:6px;"></span>
+              </span>
             </div>
+            <div id="explanationFallbackNote" class="alert-warning-banner hidden" style="font-size:0.84rem;"></div>
             <div id="explanationText" class="explanation-box"></div>
           </div>
 
           <!-- Khối 5A: Mô phỏng can thiệp & Khuyến nghị RL tách biệt -->
           <div class="card rl-card">
             <div class="card-title">
-              <span>5A. Mô phỏng Can thiệp &amp; Khuyến nghị RL (Tách biệt khỏi chẩn đoán)</span>
+              <span>5A. Mô phỏng Can thiệp &amp; Khuyến nghị RL 27 Trạng thái (Tách biệt chẩn đoán)</span>
               <span id="rlStateBadge" class="badge badge-rl"></span>
             </div>
             <div id="rlContent" style="font-size:0.92rem;"></div>
+
+            <!-- Biểu đồ Quỹ đạo Nguy cơ 6 Tháng (v3.5) -->
+            <div class="chart-box" style="margin-top:12px; background:var(--surface);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <h4 style="margin:0;">📈 Quỹ đạo Xác suất Nguy cơ Mô phỏng 6 Tháng (GOOD vs AVERAGE vs POOR)</h4>
+                <span id="rlReductionBadge" class="badge badge-low"></span>
+              </div>
+              <div class="chart-wrap" style="height:240px;">
+                <canvas id="rlTrajectoryChart"></canvas>
+              </div>
+              <div style="overflow-x:auto; margin-top:10px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Tháng</th>
+                      <th>Xác suất dự phóng</th>
+                      <th>Tầng nguy cơ</th>
+                      <th>Hành động nhắc lịch RL (Theo mức tuân thủ đã chọn)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rlScheduleBody"></tbody>
+                </table>
+              </div>
+            </div>
 
             <div style="margin-top:12px;">
               <strong style="font-size:0.88rem;">So sánh kịch bản mô phỏng can thiệp (Counterfactual từ mô hình DL + RL):</strong>
@@ -1112,6 +1148,7 @@
     let kgNetworkInstance = null;
     let calibrationChartInstance = null;
     let thresholdChartInstance = null;
+    let rlTrajectoryChartInstance = null;
 
     const htmlEl = document.documentElement;
     const savedTheme = localStorage.getItem("mas_theme") || "light";
@@ -1242,6 +1279,14 @@
         const ab2Half = ab.ablation_2_dl_rule_conflict.dl_vs_dl_plus_rule_at_0_50;
         const ab3Off = ab.ablation_3_bilingual_rag.bilingual_off;
         const ab3On = ab.ablation_3_bilingual_rag.bilingual_on;
+        const ab4 = ab.ablation_4_bm25_rrf || null;
+        const ab4Html = ab4 ? `
+            <div class="kpi-box">
+              <small>Ablation 4 (Triệu chứng đời thường): TF-IDF → BM25+RRF</small>
+              <strong>${ab4.tfidf_only.english_doc_hits_total}/30 → ${ab4.hybrid_bm25_rrf.english_doc_hits_total}/30</strong>
+              <small>Mean BM25=${Number(ab4.hybrid_bm25_rrf.avg_bm25_score).toFixed(3)} • Mean RRF=${Number(ab4.hybrid_bm25_rrf.avg_rrf_score).toFixed(4)}</small>
+            </div>
+        ` : "";
 
         container.innerHTML = `
           <table style="margin-bottom:12px;">
@@ -1281,6 +1326,7 @@
               <strong>${ab3Off.english_doc_hits_total}/30 → ${ab3On.english_doc_hits_total}/30</strong>
               <small>${ab3Off.queries_with_english_doc_hit}/10 → ${ab3On.queries_with_english_doc_hit}/10 câu hỏi tiếng Việt</small>
             </div>
+            ${ab4Html}
           </div>
         `;
 
@@ -1769,10 +1815,12 @@
       document.getElementById("kgDocsList").innerHTML = docs.length
         ? docs.map(d => `
           <div class="doc-item">
-            <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:4px;">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
               <strong>${escapeHtml(d.filename)} — ${escapeHtml(d.title)}</strong>
-              <span>
-                <span class="badge badge-source">Cosine: ${Number(d.cosine_score).toFixed(3)}</span>
+              <span style="display:flex; flex-wrap:wrap; gap:4px;">
+                <span class="badge badge-low">RRF: ${Number(d.rrf_score ?? 0).toFixed(4)}</span>
+                <span class="badge badge-source">BM25: ${Number(d.bm25_score ?? 0).toFixed(2)}</span>
+                <span class="badge badge-source">TF-IDF: ${Number(d.tfidf_score ?? d.cosine_score ?? 0).toFixed(3)}</span>
                 <span class="badge badge-source">[${escapeHtml(d.source_id)}]</span>
               </span>
             </div>
@@ -1781,21 +1829,47 @@
         `).join("")
         : "<div style='font-size:0.84rem; color:var(--muted);'>Không có trích đoạn tài liệu phù hợp.</div>";
 
-      // 4. Explanation
+      // 4. Explanation + CitationCritic badge
       const exp = data.explanation;
+      const expTrace = (data.trace || []).find(t => t.agent === "ExplanationAgent");
+      const expMs = expTrace ? `${Number(expTrace.duration_ms).toFixed(2)} ms` : "";
+      const criticBadge = document.getElementById("criticStatusBadge");
+      const criticPassed = exp.critic_report ? exp.critic_report.passed : true;
+      if (exp.actual_mode === "template_fallback") {
+        criticBadge.className = "badge badge-moderate";
+        criticBadge.textContent = `CitationCritic: FALLBACK (${exp.actual_mode} • ${expMs})`;
+      } else if (criticPassed) {
+        criticBadge.className = "badge badge-low";
+        criticBadge.textContent = `CitationCritic: PASSED (${exp.actual_mode || "template"} • ${expMs})`;
+      } else {
+        criticBadge.className = "badge badge-high";
+        criticBadge.textContent = `CitationCritic: BLOCKED`;
+      }
+
+      const fbNote = document.getElementById("explanationFallbackNote");
+      if (exp.fallback_reason) {
+        fbNote.classList.remove("hidden");
+        fbNote.textContent = `⚠️ Chuyển mạch an toàn sang Template Mode: ${exp.fallback_reason}`;
+      } else {
+        fbNote.classList.add("hidden");
+        fbNote.textContent = "";
+      }
+
       document.getElementById("citationsBadges").innerHTML = (exp.citations_used || [])
         .map(c => `<span class="badge badge-source" title="${escapeHtml(c.reference)}">[${escapeHtml(c.source_id)}] ${escapeHtml(c.name)}</span>`)
         .join("");
       document.getElementById("explanationText").textContent = exp.full_text;
 
-      // 5A. RL Simulation + Counterfactual Intervention Comparison
+      // 5A. RL Simulation (27 States + 6-Month Trajectory Chart) + Counterfactual Intervention Comparison
       const rl = data.rl_simulation;
-      document.getElementById("rlStateBadge").textContent = `State: ${rl.state} (Tuân thủ: ${rl.adherence_level})`;
+      document.getElementById("rlStateBadge").textContent = `State: ${rl.state_27 || rl.state} (Tuân thủ: ${rl.adherence_level})`;
       document.getElementById("rlContent").innerHTML = `
         <div style="font-weight:700; margin-bottom:4px;">Hành động khuyến nghị: ${escapeHtml(rl.action_label)} (<code>${escapeHtml(rl.recommended_action)}</code>)</div>
         <div style="margin-bottom:6px;">${escapeHtml(rl.action_description)}</div>
         <div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(rl.policy_note)}</div>
       `;
+
+      renderRl6MonthTrajectory(rl.trajectory_6m);
 
       const byFeat = Object.fromEntries(contribs.map(c => [c.feature, c]));
       const gContrib = byFeat["Glucose"];
@@ -1850,6 +1924,87 @@
           <td style="color:var(--muted);">${escapeHtml(t.detail || "")}</td>
         </tr>
       `).join("");
+    }
+
+    function renderRl6MonthTrajectory(traj) {
+      const redBadge = document.getElementById("rlReductionBadge");
+      const schedBody = document.getElementById("rlScheduleBody");
+      if (!traj || !traj.months) {
+        if (redBadge) redBadge.textContent = "N/A";
+        if (schedBody) schedBody.innerHTML = "";
+        return;
+      }
+
+      const redPct = Number(traj.estimated_6m_risk_reduction_pct ?? 0);
+      redBadge.textContent = `Chênh lệch GOOD vs POOR sau 6 tháng: -${redPct.toFixed(2)}%`;
+
+      const sched = traj.recommended_schedule || [];
+      schedBody.innerHTML = sched.map(s => `
+        <tr>
+          <td><strong>Tháng ${s.month}</strong></td>
+          <td>${Number(s.projected_probability_percent).toFixed(2)}%</td>
+          <td><span class="badge ${tierClass(s.risk_tier)}">${escapeHtml(s.risk_tier)}</span></td>
+          <td>${escapeHtml(s.action_label)} (<code>${escapeHtml(s.action)}</code>)</td>
+        </tr>
+      `).join("");
+
+      const ctx = document.getElementById("rlTrajectoryChart");
+      if (!ctx || typeof Chart === "undefined") return;
+      if (rlTrajectoryChartInstance) rlTrajectoryChartInstance.destroy();
+
+      const tp = traj.trajectories_percent || {
+        GOOD: (traj.trajectories.GOOD || []).map(v => +(v * 100).toFixed(2)),
+        AVERAGE: (traj.trajectories.AVERAGE || []).map(v => +(v * 100).toFixed(2)),
+        POOR: (traj.trajectories.POOR || []).map(v => +(v * 100).toFixed(2))
+      };
+
+      rlTrajectoryChartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: traj.months.map(m => `Tháng ${m}`),
+          datasets: [
+            {
+              label: "GOOD — Tuân thủ tốt",
+              data: tp.GOOD,
+              borderColor: "#059669",
+              backgroundColor: "#059669",
+              tension: 0.25,
+              borderWidth: 2.5,
+              pointRadius: 4
+            },
+            {
+              label: "AVERAGE — Trung bình",
+              data: tp.AVERAGE,
+              borderColor: "#d97706",
+              backgroundColor: "#d97706",
+              tension: 0.25,
+              borderWidth: 2.2,
+              pointRadius: 3.5
+            },
+            {
+              label: "POOR — Tuân thủ kém",
+              data: tp.POOR,
+              borderColor: "#dc2626",
+              backgroundColor: "#dc2626",
+              tension: 0.25,
+              borderWidth: 2.5,
+              borderDash: [5, 4],
+              pointRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: {
+              title: { display: true, text: "Xác suất nguy cơ (%)" },
+              min: 0,
+              max: 100
+            }
+          }
+        }
+      });
     }
 
     async function submitAskQuestion(questionText) {

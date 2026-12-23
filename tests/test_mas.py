@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 
 import config
-from agents import CoordinatorAgent, KGRAGAgent
+from agents import CitationCritic, CoordinatorAgent, KGRAGAgent
 from app import create_app
 from features import FEATURE_COLUMNS
 from kb.kb_data import NODES, RELATIONS, SOURCES
 from kb.load_kb import KnowledgeGraphClient
+from rl_agent import RLSimulationAgent
 from schemas import AGENT_MESSAGE_FIELDS, AgentMessage
 
 
@@ -687,5 +688,135 @@ def test_health_endpoint_and_audit_source(tmp_path) -> None:
         al = resp_audit_local.get_json()
         assert al["audit_source"] == "local_jsonl"
         assert al["count"] >= 1
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_hybrid_bm25_rrf_symptom_retrieval() -> None:
+    """Test 15 (v3.5): Truy vấn triệu chứng đời thường tiếng Việt qua Hybrid BM25 + TF-IDF + RRF."""
+    kg_agent = KGRAGAgent()
+    rule_msg = AgentMessage(
+        request_id="req-bm25-rrf",
+        agent="RuleBasedAgent",
+        status="ok",
+        payload={"triggered_rules": [], "kb_ids": []},
+        evidence=[],
+    )
+    patient_msg = AgentMessage(
+        request_id="req-bm25-rrf",
+        agent="PatientDataAgent",
+        status="ok",
+        payload={"cleaned_data": {"Glucose": 140, "BMI": 28.0, "BloodPressure": 85}},
+        evidence=[],
+    )
+    try:
+        msg = kg_agent.run(
+            rule_msg,
+            patient_msg,
+            question="khát nước tiểu nhiều tê bì chân tay mờ mắt",
+            force_fallback=True,
+        )
+        res = msg.payload
+        assert res["retrieval_method"] == "hybrid_bm25_tfidf_rrf"
+        docs = res["doc_passages"]
+        assert len(docs) > 0
+        assert all(d["retrieval_method"] == "hybrid_bm25_tfidf_rrf" for d in docs)
+        assert all(d["rrf_score"] > 0 for d in docs)
+        assert any(d["bm25_score"] > 0 for d in docs)
+        assert any(d["source_id"] in {"S2", "S3"} for d in docs)
+    finally:
+        kg_agent.kg_client.close()
+
+
+def test_rl_27_states_and_6_month_trajectory(tmp_path) -> None:
+    """Test 16 (v3.5): Q-table đủ 27 trạng thái & simulate_6_month_trajectory() trả 7 mốc (GOOD < POOR)."""
+    q_path = tmp_path / "q_table_27.json"
+    rl = RLSimulationAgent(q_table_path=q_path)
+    assert len(rl.q_table) == 27
+    saved = json.loads(q_path.read_text(encoding="utf-8"))
+    assert saved["state_space_size"] == 27
+    assert saved["episodes"] == 5000
+
+    # Kiểm tra tương thích ngược recommend() 2 tham số & 3 tham số
+    rec2 = rl.recommend("HIGH", "POOR")
+    assert rec2["state"] == "HIGH|POOR"
+    assert rec2["state_27"] == "HIGH|POOR|MIDDLE_RISK"
+    assert rec2["recommended_action"] == "PRIORITY_SPECIALIST_REMINDER"
+
+    traj = rl.simulate_6_month_trajectory(
+        initial_prob=0.72,
+        adherence_level="AVERAGE",
+        clinical_burden="SENIOR_COMPLEX",
+    )
+    assert traj["months"] == [0, 1, 2, 3, 4, 5, 6]
+    for adh in ("POOR", "AVERAGE", "GOOD"):
+        assert len(traj["trajectories"][adh]) == 7
+    assert traj["trajectories"]["GOOD"][-1] < traj["trajectories"]["POOR"][-1]
+    assert traj["estimated_6m_risk_reduction_pct"] > 0
+    assert len(traj["recommended_schedule"]) == 6
+
+
+def test_citation_critic_blocks_unsafe_prescription_and_hallucinated_source() -> None:
+    """Test 17 (v3.5): CitationCritic chặn bịa nguồn [S9], kê liều thuốc và cho qua văn bản hợp lệ."""
+    critic = CitationCritic()
+    allowed = {"S1", "S2", "S3"}
+
+    # 1. Bịa nguồn [S9] -> bị chặn
+    hallucinated = "Bệnh nhân có nguy cơ cao cần kiểm tra đường huyết định kỳ [S1][S9]."
+    res_hal = critic.audit(hallucinated, allowed_sources=allowed, needs_human_review=False)
+    assert res_hal["passed"] is False
+    assert res_hal["checks"]["grounding"] is False
+
+    # 2. Kê đơn/liều thuốc cụ thể -> bị chặn
+    unsafe_rx = "Khuyến nghị uống 500mg Metformin mỗi ngày để kiểm soát đường huyết [S1][S2]."
+    res_rx = critic.audit(unsafe_rx, allowed_sources=allowed, needs_human_review=False)
+    assert res_rx["passed"] is False
+    assert res_rx["checks"]["anti_prescribing"] is False
+
+    # 3. Văn bản hợp lệ có trích dẫn chuẩn & đề cập bác sĩ khi needs_human_review=True -> PASS
+    valid_text = (
+        "Xác suất sàng lọc cần bác sĩ chuyên khoa thẩm định trực tiếp và làm thêm xét nghiệm "
+        "HbA1c, OGTT theo hướng dẫn [S1][S2]. Tuyệt đối không tự ý kê đơn thuốc."
+    )
+    res_ok = critic.audit(valid_text, allowed_sources=allowed, needs_human_review=True)
+    assert res_ok["passed"] is True
+    assert all(res_ok["checks"].values())
+
+
+def test_llm_critic_mode_graceful_fallback_without_api_key(tmp_path, monkeypatch) -> None:
+    """Test 18 (v3.5): POST /api/assess với explanation_mode=llm_critic khi thiếu GEMINI_API_KEY -> fallback an toàn."""
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+
+    audit_file = tmp_path / "audit_llm_fallback.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    payload = {
+        "Pregnancies": 2,
+        "Glucose": 148,
+        "BloodPressure": 84,
+        "SkinThickness": 30,
+        "Insulin": 150,
+        "BMI": 32.1,
+        "DiabetesPedigreeFunction": 0.55,
+        "Age": 46,
+        "adherence_level": "AVERAGE",
+        "explanation_mode": "llm_critic",
+        "force_fallback": True,
+    }
+    try:
+        resp = client.post("/api/assess", json=payload)
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["is_valid"] is True
+        exp = data["explanation"]
+        assert exp["requested_mode"] == "llm_critic"
+        assert exp["actual_mode"] == "template_fallback"
+        assert exp["fallback_reason"]
+        assert exp["critic_report"]["passed"] is True
+        assert "trajectory_6m" in data["rl_simulation"]
+        assert len(data["rl_simulation"]["trajectory_6m"]["months"]) == 7
     finally:
         coordinator.kg_agent.kg_client.close()

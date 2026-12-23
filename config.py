@@ -37,6 +37,10 @@ NEO4J_USER: str = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or "neo
 NEO4J_PASSWORD: str = os.getenv("NEO4J_PASSWORD", "12345678")
 NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
 
+# Tùy chọn LLM + Citation Critic Mode (mặc định tắt nếu không cấu hình key)
+GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+
 KB_DIR: Path = BASE_DIR / "kb"
 MODELS_DIR: Path = BASE_DIR / "models"
 TESTS_DIR: Path = BASE_DIR / "tests"
@@ -61,6 +65,8 @@ class Config:
     NEO4J_USER = NEO4J_USER
     NEO4J_PASSWORD = NEO4J_PASSWORD
     NEO4J_DATABASE = NEO4J_DATABASE
+    GEMINI_API_KEY = GEMINI_API_KEY
+    GEMINI_MODEL = GEMINI_MODEL
     KB_DIR = KB_DIR
     MODELS_DIR = MODELS_DIR
     TESTS_DIR = TESTS_DIR

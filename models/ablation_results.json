@@ -67,20 +67,20 @@
       "recall": 0.87037
     },
     "dl_plus_rule_at_optimal": {
-      "flagged_human_review_total": 27,
-      "flagged_when_dl_negative": 20,
+      "flagged_human_review_total": 35,
+      "flagged_when_dl_negative": 21,
       "flagged_dl_negative_glucose_ge_140": 1,
-      "fn_caught_by_human_review": 1,
-      "effective_tp": 48,
-      "effective_fn": 6,
-      "effective_recall": 0.888889,
-      "recall_gain": 0.018519
+      "fn_caught_by_human_review": 2,
+      "effective_tp": 49,
+      "effective_fn": 5,
+      "effective_recall": 0.907407,
+      "recall_gain": 0.037037
     },
     "dl_vs_dl_plus_rule_at_0_50": {
       "dl_only_recall": 0.574074,
-      "fn_caught_by_human_review": 4,
-      "effective_recall": 0.648148,
-      "recall_gain": 0.074074
+      "fn_caught_by_human_review": 8,
+      "effective_recall": 0.722222,
+      "recall_gain": 0.148148
     },
     "flagged_cases_sample": [
       {
@@ -93,6 +93,18 @@
         "rule_tier": "HIGH",
         "reasons": [
           "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 7.1%)."
+        ]
+      },
+      {
+        "test_index": 3,
+        "y_true": 1,
+        "glucose": 114.0,
+        "bmi": 27.4,
+        "dl_prob": 0.3371,
+        "dl_tier": "LOW",
+        "rule_tier": "MODERATE",
+        "reasons": [
+          "Xác suất hiệu chuẩn nằm trong vùng bất định giáp ranh ngưỡng quyết định (0.28–0.38); cần bác sĩ thẩm định bổ sung xét nghiệm HbA1c/OGTT."
         ]
       },
       {
@@ -116,7 +128,8 @@
         "dl_tier": "LOW",
         "rule_tier": "HIGH",
         "reasons": [
-          "Mâu thuẫn DL-Rule: Glucose = 137 mg/dL (>= 126 mg/dL theo tiêu chuẩn ADA) nhưng mô hình DL dự đoán xác suất thấp (33.7% < 35%)."
+          "Mâu thuẫn DL-Rule: Glucose = 137 mg/dL (>= 126 mg/dL theo tiêu chuẩn ADA) nhưng mô hình DL dự đoán xác suất thấp (33.7% < 35%).",
+          "Xác suất hiệu chuẩn nằm trong vùng bất định giáp ranh ngưỡng quyết định (0.28–0.38); cần bác sĩ thẩm định bổ sung xét nghiệm HbA1c/OGTT."
         ]
       },
       {
@@ -156,6 +169,18 @@
         ]
       },
       {
+        "test_index": 22,
+        "y_true": 1,
+        "glucose": 107.0,
+        "bmi": 29.6,
+        "dl_prob": 0.315,
+        "dl_tier": "LOW",
+        "rule_tier": "MODERATE",
+        "reasons": [
+          "Xác suất hiệu chuẩn nằm trong vùng bất định giáp ranh ngưỡng quyết định (0.28–0.38); cần bác sĩ thẩm định bổ sung xét nghiệm HbA1c/OGTT."
+        ]
+      },
+      {
         "test_index": 28,
         "y_true": 1,
         "glucose": 114.0,
@@ -164,43 +189,20 @@
         "dl_tier": "LOW",
         "rule_tier": "HIGH",
         "reasons": [
-          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%)."
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%).",
+          "Xác suất hiệu chuẩn nằm trong vùng bất định giáp ranh ngưỡng quyết định (0.28–0.38); cần bác sĩ thẩm định bổ sung xét nghiệm HbA1c/OGTT."
         ]
       },
       {
-        "test_index": 40,
+        "test_index": 36,
         "y_true": 0,
-        "glucose": 100.0,
-        "bmi": 30.0,
-        "dl_prob": 0.3371,
-        "dl_tier": "LOW",
+        "glucose": 120.0,
+        "bmi": 39.7,
+        "dl_prob": 0.3781,
+        "dl_tier": "MODERATE",
         "rule_tier": "HIGH",
         "reasons": [
-          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%)."
-        ]
-      },
-      {
-        "test_index": 41,
-        "y_true": 0,
-        "glucose": 67.0,
-        "bmi": 45.3,
-        "dl_prob": 0.0886,
-        "dl_tier": "LOW",
-        "rule_tier": "HIGH",
-        "reasons": [
-          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 8.9%)."
-        ]
-      },
-      {
-        "test_index": 43,
-        "y_true": 1,
-        "glucose": 123.0,
-        "bmi": 32.0,
-        "dl_prob": 0.3371,
-        "dl_tier": "LOW",
-        "rule_tier": "HIGH",
-        "reasons": [
-          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%)."
+          "Xác suất hiệu chuẩn nằm trong vùng bất định giáp ranh ngưỡng quyết định (0.28–0.38); cần bác sĩ thẩm định bổ sung xét nghiệm HbA1c/OGTT."
         ]
       }
     ]
@@ -212,7 +214,7 @@
       "n_queries": 10,
       "avg_top3_doc_cosine": 0.1795,
       "avg_english_doc_cosine": 0.0091,
-      "avg_top5_kg_node_cosine": 0.2328,
+      "avg_top5_kg_node_cosine": 0.2327,
       "english_doc_hits_total": 1,
       "queries_with_english_doc_hit": 1,
       "per_query": [
@@ -236,8 +238,8 @@
           "english_doc_max_cosine": 0.0911,
           "top_files": [
             "S1_byt_vn.txt (0.126)",
-            "S2_ada_care.txt (0.091)",
-            "S1_byt_vn.txt (0.078)"
+            "S1_byt_vn.txt (0.078)",
+            "S2_ada_care.txt (0.091)"
           ]
         },
         {
@@ -271,8 +273,8 @@
           "english_doc_hits": 0,
           "english_doc_max_cosine": 0.0,
           "top_files": [
-            "S1_byt_vn.txt (0.088)",
             "S1_byt_vn.txt (0.087)",
+            "S1_byt_vn.txt (0.088)",
             "S1_byt_vn.txt (0.043)"
           ]
         },
@@ -341,139 +343,352 @@
     "bilingual_on": {
       "bilingual_expansion_enabled": true,
       "n_queries": 10,
-      "avg_top3_doc_cosine": 0.1704,
-      "avg_english_doc_cosine": 0.1368,
-      "avg_top5_kg_node_cosine": 0.2196,
-      "english_doc_hits_total": 11,
-      "queries_with_english_doc_hit": 9,
+      "avg_top3_doc_cosine": 0.1701,
+      "avg_english_doc_cosine": 0.1696,
+      "avg_top5_kg_node_cosine": 0.2,
+      "english_doc_hits_total": 20,
+      "queries_with_english_doc_hit": 10,
       "per_query": [
         {
           "query_id": 1,
           "query": "biến chứng thận và võng mạc ở người đái tháo đường",
-          "top3_doc_mean_cosine": 0.1814,
-          "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.123,
+          "top3_doc_mean_cosine": 0.1875,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.1908,
           "top_files": [
-            "S1_byt_vn.txt (0.298)",
-            "S1_byt_vn.txt (0.123)",
-            "S2_ada_care.txt (0.123)"
+            "S2_ada_care.txt (0.176)",
+            "S1_byt_vn.txt (0.195)",
+            "S3_who_guidelines.txt (0.191)"
           ]
         },
         {
           "query_id": 2,
           "query": "béo phì kháng insulin và hội chứng chuyển hóa",
-          "top3_doc_mean_cosine": 0.192,
+          "top3_doc_mean_cosine": 0.1987,
           "english_doc_hits": 2,
-          "english_doc_max_cosine": 0.3871,
+          "english_doc_max_cosine": 0.4049,
           "top_files": [
-            "S2_ada_care.txt (0.387)",
-            "S3_who_guidelines.txt (0.117)",
-            "S1_byt_vn.txt (0.072)"
+            "S2_ada_care.txt (0.405)",
+            "S3_who_guidelines.txt (0.136)",
+            "S1_byt_vn.txt (0.055)"
           ]
         },
         {
           "query_id": 3,
           "query": "tăng huyết áp tâm trương và nguy cơ tim mạch",
-          "top3_doc_mean_cosine": 0.1891,
-          "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.1462,
+          "top3_doc_mean_cosine": 0.1619,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.1449,
           "top_files": [
-            "S1_byt_vn.txt (0.243)",
-            "S1_byt_vn.txt (0.178)",
-            "S2_ada_care.txt (0.146)"
+            "S1_byt_vn.txt (0.196)",
+            "S3_who_guidelines.txt (0.145)",
+            "S2_ada_care.txt (0.145)"
           ]
         },
         {
           "query_id": 4,
           "query": "đái tháo đường thai kỳ và tiền sử mang thai nhiều lần",
-          "top3_doc_mean_cosine": 0.1981,
-          "english_doc_hits": 0,
-          "english_doc_max_cosine": 0.0,
+          "top3_doc_mean_cosine": 0.1807,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.1464,
           "top_files": [
-            "S1_byt_vn.txt (0.352)",
-            "S1_byt_vn.txt (0.144)",
-            "S1_byt_vn.txt (0.098)"
+            "S1_byt_vn.txt (0.284)",
+            "S3_who_guidelines.txt (0.146)",
+            "S2_ada_care.txt (0.111)"
           ]
         },
         {
           "query_id": 5,
           "query": "chế độ dinh dưỡng và vận động thể lực phòng ngừa",
-          "top3_doc_mean_cosine": 0.1107,
-          "english_doc_hits": 2,
-          "english_doc_max_cosine": 0.1621,
+          "top3_doc_mean_cosine": 0.1302,
+          "english_doc_hits": 3,
+          "english_doc_max_cosine": 0.2168,
           "top_files": [
-            "S3_who_guidelines.txt (0.162)",
-            "S2_ada_care.txt (0.122)",
-            "S1_byt_vn.txt (0.048)"
+            "S3_who_guidelines.txt (0.217)",
+            "S2_ada_care.txt (0.134)",
+            "S3_who_guidelines.txt (0.040)"
           ]
         },
         {
           "query_id": 6,
           "query": "tiền đái tháo đường và mục tiêu giảm cân",
-          "top3_doc_mean_cosine": 0.1875,
-          "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.2084,
+          "top3_doc_mean_cosine": 0.1774,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.2487,
           "top_files": [
-            "S2_ada_care.txt (0.208)",
-            "S1_byt_vn.txt (0.187)",
-            "S1_byt_vn.txt (0.167)"
+            "S2_ada_care.txt (0.249)",
+            "S2_ada_care.txt (0.162)",
+            "S1_byt_vn.txt (0.121)"
           ]
         },
         {
           "query_id": 7,
           "query": "bệnh thần kinh ngoại biên và biến chứng bàn chân",
-          "top3_doc_mean_cosine": 0.1268,
-          "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.087,
+          "top3_doc_mean_cosine": 0.1416,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.221,
           "top_files": [
-            "S1_byt_vn.txt (0.251)",
-            "S2_ada_care.txt (0.087)",
-            "S1_byt_vn.txt (0.042)"
+            "S2_ada_care.txt (0.221)",
+            "S1_byt_vn.txt (0.165)",
+            "S3_who_guidelines.txt (0.039)"
           ]
         },
         {
           "query_id": 8,
           "query": "xét nghiệm đường huyết lúc đói và ngưỡng chẩn đoán",
-          "top3_doc_mean_cosine": 0.2086,
-          "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.1224,
+          "top3_doc_mean_cosine": 0.2248,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.252,
           "top_files": [
-            "S1_byt_vn.txt (0.379)",
-            "S1_byt_vn.txt (0.124)",
-            "S2_ada_care.txt (0.122)"
+            "S1_byt_vn.txt (0.311)",
+            "S2_ada_care.txt (0.252)",
+            "S2_ada_care.txt (0.111)"
           ]
         },
         {
           "query_id": 9,
           "query": "tiền sử gia đình di truyền và tầm soát theo tuổi",
-          "top3_doc_mean_cosine": 0.1432,
+          "top3_doc_mean_cosine": 0.1376,
           "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.1445,
+          "english_doc_max_cosine": 0.1665,
           "top_files": [
-            "S1_byt_vn.txt (0.196)",
-            "S2_ada_care.txt (0.144)",
-            "S1_byt_vn.txt (0.089)"
+            "S2_ada_care.txt (0.167)",
+            "S1_byt_vn.txt (0.169)",
+            "S1_byt_vn.txt (0.077)"
           ]
         },
         {
           "query_id": 10,
           "query": "hạ đường huyết và giảm muối kiểm soát huyết áp",
-          "top3_doc_mean_cosine": 0.1663,
-          "english_doc_hits": 1,
-          "english_doc_max_cosine": 0.1424,
+          "top3_doc_mean_cosine": 0.1609,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.168,
           "top_files": [
-            "S1_byt_vn.txt (0.240)",
-            "S2_ada_care.txt (0.142)",
-            "S1_byt_vn.txt (0.116)"
+            "S3_who_guidelines.txt (0.142)",
+            "S1_byt_vn.txt (0.173)",
+            "S2_ada_care.txt (0.168)"
           ]
         }
       ]
     },
     "delta": {
-      "avg_top3_doc_cosine_gain": -0.0091,
-      "avg_english_doc_cosine_gain": 0.1277,
-      "english_doc_hits_gain": 10,
-      "queries_with_english_hit_gain": 8
+      "avg_top3_doc_cosine_gain": -0.0094,
+      "avg_english_doc_cosine_gain": 0.1605,
+      "english_doc_hits_gain": 19,
+      "queries_with_english_hit_gain": 9
+    }
+  },
+  "ablation_4_bm25_rrf": {
+    "n_queries": 10,
+    "tfidf_only": {
+      "mode": "tfidf_only",
+      "bilingual_synonyms_enabled": false,
+      "n_queries": 10,
+      "avg_tfidf_score": 0.1337,
+      "avg_bm25_score": 6.2144,
+      "avg_rrf_score": 0.032239,
+      "english_doc_hits_total": 1,
+      "queries_with_english_doc_hit": 1,
+      "per_query": [
+        {
+          "query_id": 1,
+          "query": "khát nước đi tiểu nhiều và sụt cân nhanh có phải tiểu đường không",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 6.4902,
+          "top1_rrf": 0.032522
+        },
+        {
+          "query_id": 2,
+          "query": "tê bì chân tay cảm giác kiến bò bàn chân lâu lành vết thương",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 8.158,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 3,
+          "query": "mắt hay nhìn mờ và mờ mắt khi đường huyết tăng cao",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 10.4495,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 4,
+          "query": "ăn kiêng tinh bột giảm đường và tập thể dục phòng tiểu đường",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 7.3256,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 5,
+          "query": "bị mỡ máu cao dễ đột quỵ và bệnh tim mạch không",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 11.751,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 6,
+          "query": "hay chóng mặt run tay mệt mỏi có phải hạ đường huyết không",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 8.746,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 7,
+          "query": "béo bụng ít vận động dễ kháng insulin như thế nào",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 1,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 2.9423,
+          "top1_rrf": 0.032522
+        },
+        {
+          "query_id": 8,
+          "query": "hay ăn mặn huyết áp cao có hại cho thận không",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 8.2251,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 9,
+          "query": "đi tiểu đêm nhiều và suy thận ở người đường huyết cao",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 11.9479,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 10,
+          "query": "mang thai nhiều lần có dễ bị tiểu đường thai kỳ không",
+          "retrieval_method": "tfidf_only",
+          "english_doc_hits": 0,
+          "top1_file": "S1_byt_vn.txt",
+          "top1_bm25": 15.3691,
+          "top1_rrf": 0.032787
+        }
+      ]
+    },
+    "hybrid_bm25_rrf": {
+      "mode": "hybrid_bm25_tfidf_rrf",
+      "bilingual_synonyms_enabled": true,
+      "n_queries": 10,
+      "avg_tfidf_score": 0.1469,
+      "avg_bm25_score": 17.6871,
+      "avg_rrf_score": 0.032222,
+      "english_doc_hits_total": 24,
+      "queries_with_english_doc_hit": 10,
+      "per_query": [
+        {
+          "query_id": 1,
+          "query": "khát nước đi tiểu nhiều và sụt cân nhanh có phải tiểu đường không",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 3,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 18.9735,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 2,
+          "query": "tê bì chân tay cảm giác kiến bò bàn chân lâu lành vết thương",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 2,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 22.2582,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 3,
+          "query": "mắt hay nhìn mờ và mờ mắt khi đường huyết tăng cao",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 2,
+          "top1_file": "S3_who_guidelines.txt",
+          "top1_bm25": 23.9357,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 4,
+          "query": "ăn kiêng tinh bột giảm đường và tập thể dục phòng tiểu đường",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 2,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 44.0269,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 5,
+          "query": "bị mỡ máu cao dễ đột quỵ và bệnh tim mạch không",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 2,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 16.5547,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 6,
+          "query": "hay chóng mặt run tay mệt mỏi có phải hạ đường huyết không",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 2,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 23.6723,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 7,
+          "query": "béo bụng ít vận động dễ kháng insulin như thế nào",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 3,
+          "top1_file": "S2_ada_care.txt",
+          "top1_bm25": 40.8404,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 8,
+          "query": "hay ăn mặn huyết áp cao có hại cho thận không",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 3,
+          "top1_file": "S3_who_guidelines.txt",
+          "top1_bm25": 19.5678,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 9,
+          "query": "đi tiểu đêm nhiều và suy thận ở người đường huyết cao",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 3,
+          "top1_file": "S3_who_guidelines.txt",
+          "top1_bm25": 23.2158,
+          "top1_rrf": 0.032787
+        },
+        {
+          "query_id": 10,
+          "query": "mang thai nhiều lần có dễ bị tiểu đường thai kỳ không",
+          "retrieval_method": "hybrid_bm25_tfidf_rrf",
+          "english_doc_hits": 2,
+          "top1_file": "S3_who_guidelines.txt",
+          "top1_bm25": 19.2976,
+          "top1_rrf": 0.032522
+        }
+      ]
+    },
+    "delta": {
+      "english_doc_hits_gain": 23,
+      "queries_with_english_hit_gain": 9,
+      "avg_bm25_gain": 11.4727,
+      "avg_tfidf_gain": 0.0132
     }
   },
   "calibration_curve": {

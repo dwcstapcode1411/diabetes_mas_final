@@ -112,11 +112,12 @@ def create_app(
             patient_input = {
                 key: val
                 for key, val in payload.items()
-                if key not in ("adherence_level", "question", "force_fallback")
+                if key not in ("adherence_level", "question", "force_fallback", "explanation_mode")
             }
 
         adherence_level = str(payload.get("adherence_level", "AVERAGE")).strip().upper()
         question = str(payload.get("question", "") or "")
+        explanation_mode = str(payload.get("explanation_mode", "template") or "template").strip().lower()
         raw_force = payload.get("force_fallback", False)
         if isinstance(raw_force, str):
             force_fallback = raw_force.strip().lower() in ("true", "1", "yes", "on")
@@ -129,6 +130,7 @@ def create_app(
                 adherence_level=adherence_level,
                 question=question,
                 force_fallback=force_fallback,
+                explanation_mode=explanation_mode,
             )
         except Exception as exc:
             return (

@@ -8,19 +8,19 @@
     "neo4j": 50
   },
   "latency_ms": {
-    "avg_total_ms": 213.509,
-    "median_total_ms": 177.118,
-    "p95_total_ms": 288.876,
-    "min_total_ms": 158.888,
-    "max_total_ms": 1698.626,
+    "avg_total_ms": 225.608,
+    "median_total_ms": 195.12,
+    "p95_total_ms": 260.982,
+    "min_total_ms": 170.216,
+    "max_total_ms": 1570.863,
     "agent_avg_ms": {
-      "PatientDataAgent": 0.076,
-      "PredictionDLAgent": 28.282,
-      "RuleBasedAgent": 0.048,
-      "KGRAGAgent": 184.787,
-      "ExplanationAgent": 0.141,
-      "RLSimulationAgent": 0.026,
-      "MonitoringAgent": 0.017
+      "PatientDataAgent": 0.09,
+      "PredictionDLAgent": 35.724,
+      "RuleBasedAgent": 0.058,
+      "KGRAGAgent": 187.384,
+      "ExplanationAgent": 1.742,
+      "RLSimulationAgent": 0.42,
+      "MonitoringAgent": 0.021
     }
   },
   "needs_human_review_count": 6,
@@ -28,7 +28,7 @@
   "citation_coverage_count": 50,
   "citation_coverage_rate": 1.0,
   "source_coverage_counts": {
-    "S1": 49,
+    "S1": 48,
     "S2": 50,
     "S3": 47
   },
@@ -67,19 +67,19 @@
       "local_fallback": 50
     },
     "latency_ms": {
-      "avg_total_ms": 31.232,
-      "median_total_ms": 31.579,
-      "p95_total_ms": 42.902,
-      "min_total_ms": 21.253,
-      "max_total_ms": 121.739,
+      "avg_total_ms": 42.804,
+      "median_total_ms": 39.885,
+      "p95_total_ms": 50.587,
+      "min_total_ms": 29.713,
+      "max_total_ms": 145.091,
       "agent_avg_ms": {
-        "PatientDataAgent": 0.062,
-        "PredictionDLAgent": 23.114,
-        "RuleBasedAgent": 0.045,
-        "KGRAGAgent": 7.726,
-        "ExplanationAgent": 0.123,
-        "RLSimulationAgent": 0.028,
-        "MonitoringAgent": 0.017
+        "PatientDataAgent": 0.078,
+        "PredictionDLAgent": 27.943,
+        "RuleBasedAgent": 0.049,
+        "KGRAGAgent": 12.493,
+        "ExplanationAgent": 1.672,
+        "RLSimulationAgent": 0.401,
+        "MonitoringAgent": 0.02
       }
     },
     "needs_human_review_count": 6,

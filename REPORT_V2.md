@@ -152,16 +152,24 @@ Nhằm chứng minh đóng góp định lượng của từng thành phần tron
 
 2. **Ablation 2 — Tác động của Cơ chế Kiểm soát Mâu thuẫn `DL + RuleBasedAgent` (Test `n = 154`):**
    - Tại ngưỡng tối ưu **`0.33`**: `DL Only` đạt `Recall = 87.04%` (`FN = 7`). `RuleBasedAgent` gắn cờ `needs_human_review = True` cho `27` ca biên/mâu thuẫn (trong đó có `1` ca `Glucose >= 140 mg/dL` bị DL đánh giá âm tính), bắt lại thêm `1` ca FN $\rightarrow$ **`Effective Recall = 88.89%`** (`FN` giảm tiếp từ `7` xuống `6`).
-   - Tại ngưỡng mặc định **`0.50`**: `DL Only` đạt `Recall = 57.41%` (`FN = 23`), cơ chế mâu thuẫn bắt lại **`4` ca FN** $\rightarrow$ **`Effective Recall = 64.81%`** (`+7.41%` Recall).
+   - Tại ngưỡng tối ưu **`0.33`** (gồm Vùng bất định `[0.28, 0.38]`): `DL Only` đạt `Recall = 87.04%` (`FN = 7`), cơ chế mâu thuẫn & vùng bất định gắn cờ `35` ca và bắt lại **`2` ca FN** $\rightarrow$ **`Effective Recall = 90.74%`** (`+3.70%` Recall).
+   - Tại ngưỡng mặc định **`0.50`**: `DL Only` đạt `Recall = 57.41%` (`FN = 23`), cơ chế mâu thuẫn bắt lại **`8` ca FN** $\rightarrow$ **`Effective Recall = 72.22%`** (`+14.81%` Recall).
 
-3. **Ablation 3 — Tác động của Mở rộng Thuật ngữ Song ngữ Việt–Anh trong `KGRAGAgent` (10 câu hỏi lâm sàng tiếng Việt):**
+3. **Ablation 3 — Tác động của Mở rộng Thuật ngữ Song ngữ Việt–Anh trong `KGRAGAgent` (`kb/synonyms_vi_en.json`, 10 câu hỏi lâm sàng tiếng Việt):**
 
 | Chế độ `_expand_bilingual_query` | Avg Top-3 Doc Cosine | Avg EN Doc Cosine (`S2`/`S3`) | Số lượt truy xuất tài liệu EN (`S2`/`S3`) | Số câu hỏi truy xuất được EN |
 | :--- | ---: | ---: | :---: | :---: |
 | **Tắt (OFF)** | `0.1795` | `0.0091` | `1 / 30` | `1 / 10` |
-| **Bật (ON)** | `0.1704` | **`0.1368`** (`+0.1277`, $\times 15$) | **`11 / 30`** (`+10`) | **`9 / 10`** (`+8`) |
+| **Bật (ON)** | `0.1701` | **`0.1696`** (`+0.1605`, $\times 18.6$) | **`20 / 30`** (`+19`) | **`10 / 10`** (`+9`) |
 
-*Kết luận Ablation 3:* Mở rộng từ đồng nghĩa song ngữ Việt–Anh giúp độ tương đồng Cosine trên tài liệu chuẩn quốc tế tiếng Anh (`S2_ada_care.txt`, `S3_who_guidelines.txt`) tăng gấp **15 lần** (`0.0091` $\rightarrow$ `0.1368`), nâng độ phủ truy xuất tài liệu tiếng Anh từ **`1/10`** lên **`9/10`** câu hỏi tiếng Việt.
+4. **Ablation 4 — So sánh TF-IDF thuần vs Hybrid BM25 + RRF trên 10 câu hỏi triệu chứng đời thường tiếng Việt (v3.5):**
+
+| Cấu hình Retrieval | Avg TF-IDF | Avg BM25 | Avg RRF ($k=60$) | Số lượt truy xuất tài liệu EN (`S2`/`S3`) | Số câu hỏi truy xuất được EN |
+| :--- | ---: | ---: | ---: | :---: | :---: |
+| **TF-IDF thuần** | `0.1337` | `6.2144` | — | `1 / 30` | `1 / 10` |
+| **Hybrid BM25 + TF-IDF + RRF** | **`0.1469`** | **`17.6871`** | **`0.032222`** | **`24 / 30`** (`+23`) | **`10 / 10`** (`+9`) |
+
+*Kết luận Ablation 3 & 4:* Kết hợp từ điển y khoa + triệu chứng đời thường `kb/synonyms_vi_en.json` với **Okapi BM25 (`k1=1.5, b=0.75`) + TF-IDF Cosine + Reciprocal Rank Fusion (`k=60`)** nâng độ phủ truy xuất tài liệu chuẩn quốc tế tiếng Anh (`S2_ada_care.txt`, `S3_who_guidelines.txt`) lên **`10/10` câu hỏi (`24/30` đoạn trích)** ngay cả khi người dùng mô tả bằng triệu chứng đời thường (*"khát nước đi tiểu nhiều"*, *"tê bì chân tay"*, *"mờ mắt"*).
 
 ![Reliability Diagram](docs/figures/calibration_reliability.png)
 ![Precision-Recall-F1 vs Threshold](docs/figures/precision_recall_threshold.png)
@@ -208,7 +216,7 @@ LIMIT 15;
 Quy trình Hybrid RAG của `KGRAGAgent` kết hợp **Đồ thị Tri thức 2 lớp**:
 1. **Lớp 1 — Đồ thị tri thức chuẩn (`:KBEntity`):** `49` nút thực thể và `55` quan hệ chuẩn (`S1`/`S2`/`S3`), sinh đường đi suy luận 1–2 bước (`NodeA -[REL1]-> NodeB -[REL2]-> NodeC`) và xếp hạng nút gốc (`+1.0`), lân cận 1 bước (`+0.5`), TF-IDF Cosine (`+0.25`).
 2. **Lớp 2 — Bằng chứng Dịch tễ Cohort (`:CohortGroup`):** `12` phân tầng dịch tễ tính tự động từ `768` bệnh án thực tế trong `data/diabetes_dataset.csv` nối tới `:KBEntity` qua `20` quan hệ `-[:SUPPORTS_EVIDENCE]->` (tổng `75` quan hệ trên Neo4j AuraDB `83377747` và đồng bộ 100% trong `LocalGraphStore`), trả về `cohort_insights` (`sample_count`, `positive_count`, `prevalence_pct`) khớp hồ sơ bệnh nhân.
-3. **Mở rộng song ngữ Việt–Anh (`_expand_bilingual_query`) & Tài liệu văn bản (`kb/medical_docs/`):** Ánh xạ các thuật ngữ tiếng Việt (như `"thận"`, `"võng mạc"`, `"mắt"`, `"tim mạch"`, `"béo phì"`, `"dinh dưỡng"`, `"vận động"`, ...) sang từ khóa y khoa tiếng Anh tương ứng trước khi tính TF-IDF Cosine trên các node KG và 3 tệp tài liệu (`S1_byt_vn.txt`, `S2_ada_care.txt`, `S3_who_guidelines.txt`).
+3. **Hybrid BM25 + TF-IDF + RRF & Từ điển song ngữ (`kb/synonyms_vi_en.json` — v3.5):** Mở rộng cả thuật ngữ lâm sàng lẫn triệu chứng đời thường tiếng Việt sang tiếng Anh, chạy song song **Okapi BM25 (`k1=1.5, b=0.75`)** thuần Python và **TF-IDF Cosine**, sau đó hợp nhất xếp hạng bằng **Reciprocal Rank Fusion (`RRF`, $k = 60$)** trên các node KG và 3 tệp tài liệu (`S1_byt_vn.txt`, `S2_ada_care.txt`, `S3_who_guidelines.txt`).
 
 ---
 
@@ -238,29 +246,31 @@ Song song đó, `PredictionDLAgent.compute_minimal_counterfactual()` tính toán
   1. `NAMED_PERSON_NO_METRICS` (ví dụ: *"Thầy Quế có mắc bệnh tiểu đường hay không?"* không kèm chỉ số sinh hóa) $\rightarrow$ **chặn tuyệt đối `PredictionDLAgent`**, trả về `status = "INSUFFICIENT_INFO"`, chỉ gọi `KGRAGAgent` để liệt kê tiêu chuẩn xét nghiệm cần bổ sung (`Glucose`, `HbA1c`, `BMI`, `BloodPressure`, `Age`) kèm `[S1]`/`[S2]`.
   2. `INLINE_METRICS_QUERY` ($\ge 2$ chỉ số nêu trực tiếp trong câu) $\rightarrow$ bóc tách chỉ số, ghi chú các trường điền trung vị chuẩn và chạy qua pipeline đa tác tử.
   3. `GENERAL_MEDICAL_QA` $\rightarrow$ định tuyến trực tiếp qua `KGRAGAgent` bám nguồn `[S1]`–`[S3]`.
-- **`ExplanationAgent`:** Tổng hợp đóng góp chỉ số DL (`feature_contributions`), khuyến nghị phản thực tối thiểu (`counterfactual`), luật lâm sàng, bằng chứng dịch tễ Cohort 768 ca (`cohort_insights`), đường đi đồ thị và trích đoạn tài liệu RAG với trích dẫn bắt buộc `[S1]`, `[S2]`, `[S3]`, khối cảnh báo đỏ khi `needs_human_review = True`, và tuyên bố **tuyệt đối không tự ý kê đơn thuốc**.
+- **`ExplanationAgent` (Chế độ kép `Template` ↔ `LLM + CitationCritic`, v3.5):**
+  - Chế độ mặc định **`template`**: Tổng hợp xác định (< 2 ms, 0% ảo giác) đóng góp chỉ số DL, khuyến nghị phản thực tối thiểu, luật lâm sàng, bằng chứng Cohort 768 ca, đường đi đồ thị và trích đoạn RAG với `[S1]`–`[S3]`.
+  - Chế độ **`llm_critic`**: Gửi prompt **Dual-Grounding** qua Gemini REST API (`urllib.request`, `timeout=8s`) và hậu kiểm bằng **`CitationCritic`** với 3 luật cứng: (1) *Grounding check* (mọi `[S*]` phải thuộc nguồn truy xuất hợp lệ, cấm bịa `[S4]`/`[S9]`), (2) *Anti-prescribing check* (cấm kê đơn/liều thuốc cụ thể), (3) *Human-review consistency check*. Nếu thiếu `GEMINI_API_KEY`, lỗi mạng/timeout hoặc vi phạm `CitationCritic` $\rightarrow$ tự động **fallback tức thì về `Template Mode`** (`actual_mode = "template_fallback"`).
 
 ---
 
-## CHƯƠNG 7. TÁC TỬ HỌC TĂNG CƯỜNG MÔ PHỎNG TÁCH BIỆT
+## CHƯƠNG 7. TÁC TỬ HỌC TĂNG CƯỜNG MÔ PHỎNG 27 TRẠNG THÁI & QUỸ ĐẠO 6 THÁNG
 
-### 7.1. Không gian trạng thái, hành động & huấn luyện (`rl_agent.py`)
-`RLSimulationAgent` hoạt động **tách biệt hoàn toàn khỏi luồng chẩn đoán**, sử dụng Tabular Q-Learning ($\alpha = 0.15$, $\gamma = 0.9$, $\epsilon: 1.0 \rightarrow 0.05$, `2,000` episodes $\times$ `10` bước, `seed = 42`) trên **9 trạng thái** (`LOW`/`MODERATE`/`HIGH` $\times$ `GOOD`/`AVERAGE`/`POOR`) và **5 hành động** nhắc tái khám / giáo dục sức khỏe.
+### 7.1. Không gian 27 trạng thái, 5 hành động & Quỹ đạo 6 tháng (`rl_agent.py`)
+`RLSimulationAgent` hoạt động **tách biệt hoàn toàn khỏi luồng chẩn đoán**, mở rộng lên **27 trạng thái** (`RiskTier` $\times$ `Adherence` $\times$ `ClinicalBurden`: `YOUNG_SIMPLE`, `MIDDLE_RISK`, `SENIOR_COMPLEX` suy ra từ `Age >= 45`, `BloodPressure >= 90`, `BMI >= 30`) và **5 hành động** nhắc tái khám / giáo dục sức khỏe, huấn luyện Tabular Q-Learning ($\alpha = 0.15$, $\gamma = 0.9$, $\epsilon: 1.0 \rightarrow 0.05$, **`5,000` episodes** $\times$ `10` bước, `seed = 42`). Đồng thời `simulate_6_month_trajectory()` mô phỏng quỹ đạo xác suất nguy cơ từ **Tháng 0 $\rightarrow$ Tháng 6** cho cả 3 kịch bản (`GOOD`, `AVERAGE`, `POOR`) kèm lịch nhắc theo tháng và mức giảm rủi ro dự kiến.
 
-### 7.2. Kết quả huấn luyện thực tế (`models/q_table.json`)
-- **Phần thưởng trung bình mỗi episode (`Mean Episode Reward`)**: **`78.7756`** sau 2,000 episodes.
+### 7.2. Kết quả huấn luyện thực tế (`models/q_table.json` — 27 trạng thái, 5,000 episodes)
+- **Phần thưởng trung bình mỗi episode (`Mean Episode Reward`)**: **`80.2673`** sau 5,000 episodes (`state_space_size = 27`).
 
-| Trạng thái (`Risk\|Adherence`) | Hành động tối ưu (`learned_policy`) | Q-value tối ưu |
+| Trạng thái (`Risk\|Adherence\|MIDDLE_RISK`) | Hành động tối ưu (`learned_policy`) | Q-value tối ưu |
 | :--- | :--- | ---: |
-| `LOW\|GOOD` | `ROUTINE_EDUCATION_3M` | `94.6382` |
-| `LOW\|AVERAGE` | `LIFESTYLE_COACHING_1M` | `90.1805` |
-| `LOW\|POOR` | `WEEKLY_ADHERENCE_NUDGE` | `89.7870` |
-| `MODERATE\|GOOD` | `LIFESTYLE_COACHING_1M` | `94.7137` |
-| `MODERATE\|AVERAGE` | `BIWEEKLY_CHECKIN_GLUCOSE` | `94.9096` |
-| `MODERATE\|POOR` | `WEEKLY_ADHERENCE_NUDGE` | `95.6785` |
-| `HIGH\|GOOD` | `PRIORITY_SPECIALIST_REMINDER` | `96.4642` |
-| `HIGH\|AVERAGE` | `PRIORITY_SPECIALIST_REMINDER` | `97.6275` |
-| `HIGH\|POOR` | `PRIORITY_SPECIALIST_REMINDER` | `100.9448` |
+| `LOW\|GOOD\|MIDDLE_RISK` | `ROUTINE_EDUCATION_3M` | `94.79` |
+| `LOW\|AVERAGE\|MIDDLE_RISK` | `LIFESTYLE_COACHING_1M` | `89.81` |
+| `LOW\|POOR\|MIDDLE_RISK` | `WEEKLY_ADHERENCE_NUDGE` | `89.73` |
+| `MODERATE\|GOOD\|MIDDLE_RISK` | `LIFESTYLE_COACHING_1M` | `95.05` |
+| `MODERATE\|AVERAGE\|MIDDLE_RISK` | `BIWEEKLY_CHECKIN_GLUCOSE` | `95.16` |
+| `MODERATE\|POOR\|MIDDLE_RISK` | `WEEKLY_ADHERENCE_NUDGE` | `95.77` |
+| `HIGH\|GOOD\|MIDDLE_RISK` | `PRIORITY_SPECIALIST_REMINDER` | `96.97` |
+| `HIGH\|AVERAGE\|MIDDLE_RISK` | `PRIORITY_SPECIALIST_REMINDER` | `97.39` |
+| `HIGH\|POOR\|MIDDLE_RISK` | `PRIORITY_SPECIALIST_REMINDER` | `101.07` |
 
 ---
 
@@ -271,58 +281,44 @@ Song song đó, `PredictionDLAgent.compute_minimal_counterfactual()` tính toán
 - Giao diện hỗ trợ **Dark/Light mode**, **3 Quick Demo Presets**, công tắc **`Simulate Neo4j Outage (Demo Fallback)`**, thẻ **Minimal Counterfactual XAI**, **Interactive Subgraph Viewer (`vis-network`)** kèm **Bằng chứng Dịch tễ Cohort 2 lớp**, khung **Hỏi đáp Lâm sàng & Demo `AbstentionGuardrail`**, bảng **Ablation Study + 2 biểu đồ tương tác (`Chart.js`)**, nút **Raw Agent Messages (JSON)** và nút **`🖨️ Xuất Phiếu Sàng lọc (PDF)`** chuẩn A4 (`@media print`).
 
 ### 8.2. Kết quả Benchmark 50 bệnh án trên Neo4j AuraDB Live vs Local Fallback (`models/mas_benchmark.json`)
-Kết quả benchmark toàn hệ thống 7 Agents (bản **v3.2**, đã tích hợp Counterfactual XAI, Uncertainty Band, 2-Layer Cohort KG và ghi `:AuditLog` bền vững trên instance **Neo4j AuraDB Cloud `83377747`**) trên **50 mẫu bệnh án hợp lệ phân tầng** từ `data/diabetes_dataset.csv` (`python evaluate_mas.py`):
+Kết quả benchmark toàn hệ thống 7 Agents (bản **v3.5**, tích hợp Hybrid BM25+TF-IDF+RRF, 27-State RL + Quỹ đạo 6 tháng, Counterfactual XAI, Uncertainty Band, CitationCritic, 2-Layer Cohort KG và ghi `:AuditLog` bền vững trên **Neo4j AuraDB Cloud `83377747`**) trên **50 mẫu bệnh án hợp lệ phân tầng** từ `data/diabetes_dataset.csv` (`python evaluate_mas.py`):
 
 - **Tỷ lệ hoàn tất:** **`50/50 (100.0%)`** (`17` mẫu dương tính, `33` mẫu âm tính) ở cả hai chế độ.
 - **Chế độ KG chính (Live):** `neo4j_auradb_live` (`{'neo4j': 50}`).
-- **Tỷ lệ kích hoạt `needs_human_review`:** **`6/50 (12.0%)`** (tăng từ `4/50 = 8.0%` sau khi bổ sung Vùng bất định cận ngưỡng `[0.28, 0.38]`).
-- **Độ phủ trích dẫn nguồn chuẩn (`[S1]`–`[S3]`):** **`50/50 (100.0%)`** (`S1`: `49`, `S2`: `50`, `S3`: `47`).
+- **Tỷ lệ kích hoạt `needs_human_review`:** **`6/50 (12.0%)`** (gồm mâu thuẫn DL–Rule và Vùng bất định `[0.28, 0.38]`).
+- **Độ phủ trích dẫn nguồn chuẩn (`[S1]`–`[S3]`):** **`50/50 (100.0%)`** (`S1`: `48`, `S2`: `50`, `S3`: `47`).
 - **Chỉ số DL trên 50 mẫu benchmark (ngưỡng `0.33`):** `ROC-AUC = 0.871658`, `F1 = 0.731707`, `Recall = 0.882353`.
 
-**So sánh hiệu năng độ trễ Neo4j AuraDB Live vs Local Graph Fallback (NetworkX) — v3.2:**
+**So sánh hiệu năng độ trễ Neo4j AuraDB Live vs Local Graph Fallback (NetworkX) — v3.5:**
 
 | Chỉ số / Tác tử | Neo4j AuraDB Live (`ms`) | Local Graph Fallback (`ms`) |
 | :--- | ---: | ---: |
-| **Độ trễ tổng — Trung bình (`Avg`)** | **`213.509 ms`** | **`31.232 ms`** |
-| **Độ trễ tổng — Trung vị (`Median`)** | **`177.118 ms`** | **`31.579 ms`** |
-| **Độ trễ tổng — `P95`** | **`288.876 ms`** | **`42.902 ms`** |
-| `PatientDataAgent` (TB) | `0.076 ms` | `0.062 ms` |
-| `PredictionDLAgent` (TB, gồm Counterfactual) | `28.282 ms` | `23.114 ms` |
-| `RuleBasedAgent` (TB) | `0.048 ms` | `0.045 ms` |
-| **`KGRAGAgent` (TB, 2-Layer KG + Docs)** | **`184.787 ms`** | **`7.726 ms`** |
-| `ExplanationAgent` (TB) | `0.141 ms` | `0.123 ms` |
-| `RLSimulationAgent` (TB) | `0.026 ms` | `0.028 ms` |
-| `MonitoringAgent` (TB) | `0.017 ms` | `0.017 ms` |
+| **Độ trễ tổng — Trung bình (`Avg`)** | **`225.608 ms`** | **`42.804 ms`** |
+| **Độ trễ tổng — Trung vị (`Median`)** | **`195.120 ms`** | **`39.885 ms`** |
+| **Độ trễ tổng — `P95`** | **`260.982 ms`** | **`50.587 ms`** |
+| `PatientDataAgent` (TB) | `0.090 ms` | `0.078 ms` |
+| `PredictionDLAgent` (TB, gồm Counterfactual) | `35.724 ms` | `27.943 ms` |
+| `RuleBasedAgent` (TB) | `0.058 ms` | `0.049 ms` |
+| **`KGRAGAgent` (TB, 2-Layer KG + BM25/RRF)** | **`187.384 ms`** | **`12.493 ms`** |
+| `ExplanationAgent` (TB, Template + Critic) | `1.742 ms` | `1.672 ms` |
+| `RLSimulationAgent` (TB, 27-state + 6m Rollout) | `0.420 ms` | `0.401 ms` |
+| `MonitoringAgent` (TB) | `0.021 ms` | `0.020 ms` |
 
 ### 8.3. Kết quả kiểm thử tự động (`python -m pytest -v`)
-Toàn bộ **18/18 test cases** đều đạt trạng thái **PASSED** (`18 passed in 19.00s`):
-- **`tests/test_features.py` (4/4 PASSED):**
-  1. `test_dataset_schema_and_no_leakage`: Kiểm tra schema `(768, 9)` và loại bỏ cột nhãn/rò rỉ.
-  2. `test_sanitize_biological_outliers_converts_invalid_zeros_to_nan`: Giữ `Pregnancies=0`, chuyển `0` bất hợp lý thành `NaN`.
-  3. `test_validate_patient_data_valid_and_invalid_cases`: Xác thực ca hợp lệ và chặn sai kiểu/khoảng sinh học.
-  4. `test_trained_artifacts_exist_and_predict`: Xác nhận tồn tại artifacts và suy luận xác suất hợp lệ.
-- **`tests/test_mas.py` (14/14 PASSED):**
-  1. `test_1_invalid_biological_range_or_missing_field_blocked`: Chặn `BMI = 500` hoặc thiếu trường (`CoordinatorAgent` + `POST /api/assess` HTTP `400`).
-  2. `test_2_dl_rule_conflict_triggers_human_review`: Ca mâu thuẫn (`Glucose = 165` nhưng DL thấp) bật `needs_human_review = True`.
-  3. `test_3_kg_retrieval_always_returns_valid_sources_paths_and_docs`: Hybrid RAG trả về KG evidences, `graph_paths`, `doc_passages` thuộc `{'S1', 'S2', 'S3'}`.
-  4. `test_4_coordinator_end_to_end_protocol_and_audit_log`: Kiểm tra 8 `AgentMessage` 6 trường, đồng bộ `trace` & `total_duration_ms` giữa kết quả trả về và `logs/audit.jsonl`, và route Flask.
-  5. `test_false_positive_conflict_triggers_human_review`: Kiểm tra nhánh mâu thuẫn dương tính giả (`Glucose < 100`, `BMI < 25`, DL giả lập `0.78 > 0.65`) bật `needs_human_review = True`.
-  6. `test_kg_local_fallback_when_neo4j_unavailable`: Trỏ tới cổng không tồn tại (`bolt://127.0.0.1:19999`), xác nhận tự động fallback sang `local_fallback` vẫn trả về đủ `evidences`, `graph_paths` và nguồn `S1/S2/S3`.
-  7. `test_flask_api_endpoints`: Kiểm thử toàn diện `GET /`, `GET /api/metrics`, `GET /api/audit`, `POST /api/assess` (HTTP `200` và HTTP `400`).
-  8. `test_simulated_neo4j_outage_force_fallback`: Kiểm tra mô phỏng sự cố `force_fallback=True` chuyển mượt sang `local_fallback` và không khóa chết request tiếp theo (`force_fallback=False`).
-  9. `test_ablation_metrics_endpoint`: Xác nhận `GET /api/metrics` trả đầy đủ `ablation_results` gồm `threshold_curve`, `calibration_curve` và cả 3 bảng Ablation Study.
-  10. `test_uncertainty_band_triggers_human_review`: Xác nhận xác suất trong `[0.28, 0.38]` bật `borderline_uncertainty == True` và `needs_human_review == True`.
-  11. `test_minimal_counterfactual_reduces_risk_below_threshold`: Xác nhận ca nguy cơ cao (`Glucose=158, BMI=34.5, Age=48`) sinh phản thực đưa xác suất `< 0.33` mà không thay đổi `Age`/`Pregnancies`/`DPF`.
-  12. `test_cohort_epidemiology_evidence_returned`: Xác nhận `KGRAGAgent` trả `cohort_insights` hợp lệ (`sample_count > 0`, `prevalence_pct`) trên cả Neo4j AuraDB lẫn Local Fallback.
-  13. `test_abstention_guardrail_named_person`: Gọi `POST /api/ask` với *"Thầy Quế có mắc bệnh tiểu đường hay không?"*, xác nhận HTTP `200`, `status == "INSUFFICIENT_INFO"`, không gọi `PredictionDLAgent` và có trích dẫn `[S1]`/`[S2]`.
-  14. `test_health_endpoint_and_audit_source`: Xác nhận `GET /health` trả đủ khóa trạng thái và `GET /api/audit` trả `audit_source` hợp lệ (`local_jsonl` hoặc `neo4j_persistent`).
+Toàn bộ **22/22 test cases** đều đạt trạng thái **PASSED** (`22 passed in 22.08s`):
+- **`tests/test_features.py` (4/4 PASSED)**
+- **`tests/test_mas.py` (18/18 PASSED):** Bao gồm toàn bộ 14 test cases bản v3.2 và 4 test cases mới của v3.5:
+  - `test_hybrid_bm25_rrf_symptom_retrieval`: Xác nhận truy vấn triệu chứng đời thường tiếng Việt trả về `retrieval_method == "hybrid_bm25_tfidf_rrf"`, `rrf_score > 0` và truy xuất được tài liệu `S2`/`S3`.
+  - `test_rl_27_states_and_6_month_trajectory`: Xác nhận Q-table có đủ 27 trạng thái (`5,000` episodes), `simulate_6_month_trajectory()` trả đủ 7 mốc (Tháng 0–6) và xác suất tháng 6 của `GOOD` thấp hơn `POOR`.
+  - `test_citation_critic_blocks_unsafe_prescription_and_hallucinated_source`: Xác nhận `CitationCritic` chặn đúng văn bản bịa nguồn `[S9]` hoặc kê liều `"uống 500mg Metformin mỗi ngày"`, và cho qua văn bản hợp lệ.
+  - `test_llm_critic_mode_graceful_fallback_without_api_key`: Gọi `POST /api/assess` với `explanation_mode="llm_critic"` khi không có `GEMINI_API_KEY`, xác nhận HTTP `200`, `actual_mode == "template_fallback"` và `critic_report["passed"] == True`.
 
 ---
 
 ## CHƯƠNG 9. KẾT LUẬN, HẠN CHẾ & HƯỚNG PHÁT TRIỂN
 
 ### 9.1. Kết luận
-Dự án `diabetes_mas_final` đã hoàn thiện phiên bản bảo vệ đồ án (**v3.2**): `MLP Calibrated` (`max_iter=1000`, `early_stopping=True`, zero `ConvergenceWarning`, ngưỡng tối ưu `0.33`, `ROC-AUC = 0.816111`, `F1 = 0.691176`, `Recall = 0.870370`, giảm `69.6%` ca bỏ sót FN so với ngưỡng `0.50`) kết hợp **Minimal Counterfactual XAI** và **Uncertainty Band (`0.28–0.38`)**; kiểm chứng đầy đủ bằng **3 thực nghiệm Ablation Study**; **Đồ thị Tri thức 2 lớp** (`49` `:KBEntity` + `12` `:CohortGroup` dịch tễ Pima + `75` quan hệ) chạy thực tế trên **Neo4j AuraDB Cloud** (`213.509 ms` TB / `177.118 ms` trung vị) có chuyển mạch **Local Graph Fallback** (`31.232 ms` TB / `31.579 ms` trung vị), **Cổng chống suy đoán `AbstentionGuardrail`** (`POST /api/ask`), **Persistent `:AuditLog`**, `GET /health` và bộ kiểm thử `pytest` **18/18 PASSED**.
+Dự án `diabetes_mas_final` đã hoàn thiện lên phiên bản **v3.5**: `MLP Calibrated` (`optimal_threshold = 0.33`, `ROC-AUC = 0.816111`, `F1 = 0.691176`, `Recall = 0.870370`, **Minimal Counterfactual XAI**, **Uncertainty Band `[0.28, 0.38]`** nâng `Effective Recall = 90.74%`), **4 thực nghiệm Ablation Study** (nổi bật: Hybrid BM25 + TF-IDF + RRF + `kb/synonyms_vi_en.json` nâng truy xuất tài liệu EN trên triệu chứng đời thường từ `1/30` lên **`24/30` — 10/10 câu hỏi**), **Đồ thị Tri thức 2 lớp** (`49 :KBEntity` + `12 :CohortGroup` + `75` quan hệ) trên **Neo4j AuraDB Cloud** (`225.608 ms` TB) có chuyển mạch **Local Graph Fallback** (`42.804 ms` TB), **27-State RL + Quỹ đạo 6 tháng** (`Mean Episode Reward = 80.2673`), **Dual-Mode Explanation (`Template` ↔ `LLM + CitationCritic`)**, **AbstentionGuardrail (`POST /api/ask`)**, **Persistent `:AuditLog`**, `GET /health` và bộ kiểm thử `pytest` **22/22 PASSED**.
 
 ### 9.2. Hạn chế hiện tại
 1. **Quy mô và độ thiếu dữ liệu của tập Pima (768 mẫu):** Cột `Insulin` có `374/768` mẫu bằng `0` (`48.7%`) và `SkinThickness` có `227/768` mẫu bằng `0` (`29.6%`), đồng thời thiếu `HbA1c` và đường huyết đói chuẩn hóa.

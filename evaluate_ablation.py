@@ -42,6 +42,19 @@ BILINGUAL_TEST_QUERIES: list[str] = [
     "hạ đường huyết và giảm muối kiểm soát huyết áp",
 ]
 
+EVERYDAY_SYMPTOM_QUERIES: list[str] = [
+    "khát nước đi tiểu nhiều và sụt cân nhanh có phải tiểu đường không",
+    "tê bì chân tay cảm giác kiến bò bàn chân lâu lành vết thương",
+    "mắt hay nhìn mờ và mờ mắt khi đường huyết tăng cao",
+    "ăn kiêng tinh bột giảm đường và tập thể dục phòng tiểu đường",
+    "bị mỡ máu cao dễ đột quỵ và bệnh tim mạch không",
+    "hay chóng mặt run tay mệt mỏi có phải hạ đường huyết không",
+    "béo bụng ít vận động dễ kháng insulin như thế nào",
+    "hay ăn mặn huyết áp cao có hại cho thận không",
+    "đi tiểu đêm nhiều và suy thận ở người đường huyết cao",
+    "mang thai nhiều lần có dễ bị tiểu đường thai kỳ không",
+]
+
 
 def _build_raw_mlp_pipeline(random_state: int = config.RANDOM_STATE) -> Pipeline:
     """Pipeline MLP gốc không qua hiệu chuẩn Isotonic (Config A)."""
@@ -382,6 +395,106 @@ def _run_ablation_3_bilingual_expansion() -> dict[str, Any]:
     }
 
 
+def _run_ablation_4_bm25_rrf_on_everyday_symptoms() -> dict[str, Any]:
+    """Ablation 4: So sánh TF-IDF thuần vs Hybrid BM25 + RRF trên 10 câu hỏi triệu chứng đời thường tiếng Việt."""
+    kg_agent = KGRAGAgent()
+    empty_rule = AgentMessage(
+        request_id="ablation4",
+        agent="RuleBasedAgent",
+        status="ok",
+        payload={"triggered_rules": [], "kb_ids": []},
+    )
+    stub_patient = AgentMessage(
+        request_id="ablation4",
+        agent="PatientDataAgent",
+        status="ok",
+        payload={"cleaned_data": {"Glucose": 135, "BMI": 29.0, "BloodPressure": 86}},
+    )
+    english_files = {"S2_ada_care.txt", "S3_who_guidelines.txt"}
+
+    def eval_retriever(use_bm25_rrf: bool, use_bilingual: bool) -> dict[str, Any]:
+        tfidf_means: list[float] = []
+        bm25_means: list[float] = []
+        rrf_means: list[float] = []
+        eng_hits_total = 0
+        queries_with_eng_hit = 0
+        per_query: list[dict[str, Any]] = []
+
+        for idx, q in enumerate(EVERYDAY_SYMPTOM_QUERIES):
+            msg = kg_agent.run(
+                empty_rule,
+                stub_patient,
+                question=q,
+                top_k=5,
+                force_fallback=True,
+                use_bilingual_expansion=use_bilingual,
+                use_bm25_rrf=use_bm25_rrf,
+            )
+            docs = msg.payload["doc_passages"]
+            t_scores = [float(d.get("tfidf_score", d.get("cosine_score", 0.0))) for d in docs]
+            b_scores = [float(d.get("bm25_score", 0.0)) for d in docs]
+            r_scores = [float(d.get("rrf_score", 0.0)) for d in docs]
+            eng_hits = [
+                d for d in docs
+                if d["filename"] in english_files
+                and (float(d.get("bm25_score", 0.0)) > 0.0 or float(d.get("tfidf_score", 0.0)) > 0.0)
+            ]
+
+            tfidf_means.append(statistics.mean(t_scores) if t_scores else 0.0)
+            bm25_means.append(statistics.mean(b_scores) if b_scores else 0.0)
+            rrf_means.append(statistics.mean(r_scores) if r_scores else 0.0)
+            eng_hits_total += len(eng_hits)
+            if eng_hits:
+                queries_with_eng_hit += 1
+
+            per_query.append(
+                {
+                    "query_id": idx + 1,
+                    "query": q,
+                    "retrieval_method": docs[0]["retrieval_method"] if docs else "none",
+                    "english_doc_hits": len(eng_hits),
+                    "top1_file": docs[0]["filename"] if docs else "",
+                    "top1_bm25": docs[0]["bm25_score"] if docs else 0.0,
+                    "top1_rrf": docs[0]["rrf_score"] if docs else 0.0,
+                }
+            )
+
+        return {
+            "mode": "hybrid_bm25_tfidf_rrf" if use_bm25_rrf else "tfidf_only",
+            "bilingual_synonyms_enabled": use_bilingual,
+            "n_queries": len(EVERYDAY_SYMPTOM_QUERIES),
+            "avg_tfidf_score": round(statistics.mean(tfidf_means), 4),
+            "avg_bm25_score": round(statistics.mean(bm25_means), 4),
+            "avg_rrf_score": round(statistics.mean(rrf_means), 6),
+            "english_doc_hits_total": eng_hits_total,
+            "queries_with_english_doc_hit": queries_with_eng_hit,
+            "per_query": per_query,
+        }
+
+    # So sánh TF-IDF thuần (không đồng nghĩa triệu chứng + không BM25/RRF) vs Hybrid BM25+RRF (có kb/synonyms_vi_en.json)
+    tfidf_only_res = eval_retriever(use_bm25_rrf=False, use_bilingual=False)
+    hybrid_res = eval_retriever(use_bm25_rrf=True, use_bilingual=True)
+    kg_agent.kg_client.close()
+
+    return {
+        "n_queries": len(EVERYDAY_SYMPTOM_QUERIES),
+        "tfidf_only": tfidf_only_res,
+        "hybrid_bm25_rrf": hybrid_res,
+        "delta": {
+            "english_doc_hits_gain": hybrid_res["english_doc_hits_total"]
+            - tfidf_only_res["english_doc_hits_total"],
+            "queries_with_english_hit_gain": hybrid_res["queries_with_english_doc_hit"]
+            - tfidf_only_res["queries_with_english_doc_hit"],
+            "avg_bm25_gain": round(
+                hybrid_res["avg_bm25_score"] - tfidf_only_res["avg_bm25_score"], 4
+            ),
+            "avg_tfidf_gain": round(
+                hybrid_res["avg_tfidf_score"] - tfidf_only_res["avg_tfidf_score"], 4
+            ),
+        },
+    }
+
+
 def _compute_curves(
     y_test: Any,
     raw_probs: np.ndarray,
@@ -549,6 +662,7 @@ def run_ablation_study(
         X_test, y_test, cal_probs, cal_pipeline, optimal_threshold
     )
     ablation_3 = _run_ablation_3_bilingual_expansion()
+    ablation_4 = _run_ablation_4_bm25_rrf_on_everyday_symptoms()
     cal_curve_data, threshold_curve = _compute_curves(
         y_test, raw_probs, cal_probs, optimal_threshold
     )
@@ -569,6 +683,7 @@ def run_ablation_study(
         "ablation_1_calibration_threshold": ablation_1,
         "ablation_2_dl_rule_conflict": ablation_2,
         "ablation_3_bilingual_rag": ablation_3,
+        "ablation_4_bm25_rrf": ablation_4,
         "calibration_curve": cal_curve_data,
         "threshold_curve": threshold_curve,
         "exported_figures": exported_figures,
@@ -629,6 +744,22 @@ def main() -> None:
         f"Avg EN Doc Cosine={ab3['bilingual_on']['avg_english_doc_cosine']:.4f} | "
         f"EN Doc Hits={ab3['bilingual_on']['english_doc_hits_total']}/30 "
         f"({ab3['bilingual_on']['queries_with_english_doc_hit']}/10 câu)"
+    )
+
+    ab4 = report["ablation_4_bm25_rrf"]
+    print("\n[Ablation 4] TF-IDF thuần vs Hybrid BM25 + RRF (10 câu hỏi triệu chứng đời thường):")
+    print(
+        f"  - TF-IDF thuần    : Avg TF-IDF={ab4['tfidf_only']['avg_tfidf_score']:.4f} | "
+        f"Avg BM25={ab4['tfidf_only']['avg_bm25_score']:.4f} | "
+        f"EN Doc Hits={ab4['tfidf_only']['english_doc_hits_total']}/30 "
+        f"({ab4['tfidf_only']['queries_with_english_doc_hit']}/10 câu)"
+    )
+    print(
+        f"  - Hybrid BM25+RRF : Avg TF-IDF={ab4['hybrid_bm25_rrf']['avg_tfidf_score']:.4f} | "
+        f"Avg BM25={ab4['hybrid_bm25_rrf']['avg_bm25_score']:.4f} | "
+        f"Avg RRF={ab4['hybrid_bm25_rrf']['avg_rrf_score']:.6f} | "
+        f"EN Doc Hits={ab4['hybrid_bm25_rrf']['english_doc_hits_total']}/30 "
+        f"({ab4['hybrid_bm25_rrf']['queries_with_english_doc_hit']}/10 câu)"
     )
     print(f"\nĐã lưu JSON tại: {config.resolve_path(config.ABLATION_RESULTS_PATH)}")
     if report["exported_figures"]:

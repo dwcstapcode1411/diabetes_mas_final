@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import json
+import math
+import os
+import re
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -27,7 +33,7 @@ from intent_guardrail import (
 )
 from kb.kb_data import SOURCES
 from kb.load_kb import KnowledgeGraphClient
-from rl_agent import RLSimulationAgent
+from rl_agent import RLSimulationAgent, infer_clinical_burden
 from schemas import AgentMessage, PROTOCOL_VERSION
 
 
@@ -734,12 +740,87 @@ class RuleBasedAgent:
         )
 
 
+_TOKEN_RE = re.compile(r"[0-9a-zA-ZÀ-ỹ]+", re.UNICODE)
+
+
+class _OkapiBM25:
+    """Bộ chấm điểm Okapi BM25 thuần Python (k1=1.5, b=0.75) gọn nhẹ cho Hybrid RAG."""
+
+    def __init__(self, documents: list[str], k1: float = 1.5, b: float = 0.75) -> None:
+        self.k1 = k1
+        self.b = b
+        self.tokenized_docs: list[list[str]] = [self._tokenize(doc) for doc in documents]
+        self.doc_freqs: list[Counter[str]] = [Counter(toks) for toks in self.tokenized_docs]
+        self.doc_lens: list[int] = [len(toks) for toks in self.tokenized_docs]
+        self.n_docs: int = len(documents)
+        self.avgdl: float = (
+            sum(self.doc_lens) / self.n_docs if self.n_docs > 0 else 1.0
+        ) or 1.0
+
+        df: Counter[str] = Counter()
+        for freq_map in self.doc_freqs:
+            for term in freq_map:
+                df[term] += 1
+
+        self.idf: dict[str, float] = {
+            term: math.log(1.0 + (self.n_docs - count + 0.5) / (count + 0.5))
+            for term, count in df.items()
+        }
+
+    @staticmethod
+    def _tokenize(text: str) -> list[str]:
+        return _TOKEN_RE.findall((text or "").lower())
+
+    def score(self, query: str) -> list[float]:
+        q_tokens = self._tokenize(query)
+        if not q_tokens or self.n_docs == 0:
+            return [0.0] * self.n_docs
+
+        scores = [0.0] * self.n_docs
+        for i in range(self.n_docs):
+            dl = self.doc_lens[i]
+            freq_map = self.doc_freqs[i]
+            s = 0.0
+            for term in q_tokens:
+                tf = freq_map.get(term, 0)
+                if tf <= 0:
+                    continue
+                idf = self.idf.get(term, 0.0)
+                denom = tf + self.k1 * (1.0 - self.b + self.b * (dl / self.avgdl))
+                s += idf * (tf * (self.k1 + 1.0)) / denom
+            scores[i] = s
+        return scores
+
+
+def _reciprocal_rank_fusion(
+    tfidf_scores: list[float], bm25_scores: list[float], k: int = 60
+) -> list[float]:
+    """Hợp nhất xếp hạng TF-IDF Cosine và BM25 theo Reciprocal Rank Fusion (RRF, k=60)."""
+    n = len(tfidf_scores)
+    if n == 0:
+        return []
+    tfidf_order = sorted(range(n), key=lambda i: tfidf_scores[i], reverse=True)
+    bm25_order = sorted(range(n), key=lambda i: bm25_scores[i], reverse=True)
+
+    r_tfidf = [0] * n
+    r_bm25 = [0] * n
+    for rank, idx in enumerate(tfidf_order, start=1):
+        r_tfidf[idx] = rank
+    for rank, idx in enumerate(bm25_order, start=1):
+        r_bm25[idx] = rank
+
+    return [
+        (1.0 / (k + r_tfidf[i])) + (1.0 / (k + r_bm25[i]))
+        for i in range(n)
+    ]
+
+
 class KGRAGAgent:
-    """Agent 4: Hybrid RAG — Đường đi đồ thị Neo4j/NetworkX + Tài liệu kb/medical_docs/."""
+    """Agent 4: Hybrid RAG — Đường đi đồ thị Neo4j/NetworkX + BM25/TF-IDF/RRF trên kb/medical_docs/."""
 
     name = "KGRAGAgent"
 
-    _VI_EN_MEDICAL_SYNONYMS: dict[str, str] = {
+    _DEFAULT_VI_EN_MEDICAL_SYNONYMS: dict[str, str] = {
         "tiểu đường": "diabetes mellitus diabetic",
         "đái tháo đường": "diabetes mellitus diabetic",
         "tiền đái tháo đường": "prediabetes impaired fasting glucose",
@@ -748,12 +829,21 @@ class KGRAGAgent:
         "đường huyết": "glucose plasma glycemic",
         "tăng đường huyết": "hyperglycemia elevated glucose",
         "hạ đường huyết": "hypoglycemia low glucose",
+        "khát nước": "polydipsia polyuria hyperglycemia symptoms",
+        "tiểu nhiều": "polyuria polydipsia hyperglycemia symptoms",
+        "sụt cân": "polydipsia polyuria hyperglycemia symptoms",
+        "tê bì": "neuropathy peripheral nerve foot",
+        "chân tay": "neuropathy peripheral nerve foot",
+        "mờ mắt": "retinopathy vision eye",
+        "nhìn mờ": "retinopathy vision eye",
         "thận": "nephropathy kidney renal",
         "võng mạc": "retinopathy eye retinal",
         "mắt": "retinopathy eye visual",
         "thần kinh": "neuropathy nerve",
         "bàn chân": "diabetic foot ulcer",
+        "mỡ máu": "cardiovascular lipid dyslipidemia stroke",
         "tim mạch": "cardiovascular ascvd heart stroke",
+        "đột quỵ": "cardiovascular lipid dyslipidemia stroke",
         "béo phì": "obesity obese bmi",
         "thừa cân": "overweight bmi",
         "huyết áp": "hypertension blood pressure diastolic",
@@ -764,6 +854,9 @@ class KGRAGAgent:
         "di truyền": "family pedigree genetic",
         "gia đình": "family pedigree",
         "tuổi": "age screening",
+        "ăn kiêng": "nutrition carbohydrate diet lifestyle",
+        "tinh bột": "nutrition carbohydrate diet lifestyle",
+        "đường": "nutrition carbohydrate diet lifestyle glucose",
         "dinh dưỡng": "nutrition diet mnt fiber carbohydrate",
         "ăn uống": "nutrition diet food",
         "vận động": "physical activity exercise",
@@ -774,13 +867,34 @@ class KGRAGAgent:
         "xét nghiệm": "screening test diagnostic fpg ogtt hba1c",
         "muối": "salt sodium",
     }
+    _LOADED_SYNONYMS_CACHE: dict[str, str] | None = None
+
+    @classmethod
+    def _get_synonyms_map(cls) -> dict[str, str]:
+        """Đọc bộ từ điển y khoa song ngữ từ kb/synonyms_vi_en.json (có fallback mặc định)."""
+        if cls._LOADED_SYNONYMS_CACHE is not None:
+            return cls._LOADED_SYNONYMS_CACHE
+        syn_path = config.KB_DIR / "synonyms_vi_en.json"
+        if syn_path.exists():
+            try:
+                loaded = json.loads(syn_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and loaded:
+                    cls._LOADED_SYNONYMS_CACHE = {
+                        str(k).lower(): str(v) for k, v in loaded.items()
+                    }
+                    return cls._LOADED_SYNONYMS_CACHE
+            except (OSError, json.JSONDecodeError):
+                pass
+        cls._LOADED_SYNONYMS_CACHE = dict(cls._DEFAULT_VI_EN_MEDICAL_SYNONYMS)
+        return cls._LOADED_SYNONYMS_CACHE
 
     @classmethod
     def _expand_bilingual_query(cls, query_text: str) -> str:
-        """Mở rộng truy vấn tiếng Việt với từ đồng nghĩa y khoa tiếng Anh cho TF-IDF RAG."""
+        """Mở rộng truy vấn tiếng Việt (lâm sàng + triệu chứng đời thường) sang thuật ngữ tiếng Anh."""
         lower_q = query_text.lower()
+        syn_map = cls._get_synonyms_map()
         expansions: list[str] = []
-        for vi_term, en_terms in cls._VI_EN_MEDICAL_SYNONYMS.items():
+        for vi_term, en_terms in syn_map.items():
             if vi_term in lower_q:
                 expansions.append(en_terms)
         if not expansions:
@@ -797,8 +911,10 @@ class KGRAGAgent:
         self._doc_chunks: list[dict[str, str]] | None = None
         self._doc_vectorizer: TfidfVectorizer | None = None
         self._doc_matrix: Any = None
+        self._doc_bm25: _OkapiBM25 | None = None
         self._node_vectorizer: TfidfVectorizer | None = None
         self._node_matrix: Any = None
+        self._node_bm25: _OkapiBM25 | None = None
         self._cached_node_ids: list[str] | None = None
 
     def _load_doc_chunks(self) -> list[dict[str, str]]:
@@ -816,7 +932,6 @@ class KGRAGAgent:
                 ]
                 header = paragraphs[0] if paragraphs else txt_path.name
                 for idx, para in enumerate(paragraphs):
-                    # Bỏ qua dòng tiêu đề thuần túy nếu dài ngắn hơn 60 ký tự và có đoạn sau
                     if idx == 0 and len(paragraphs) > 1 and len(para) < 120:
                         continue
                     lines = para.splitlines()
@@ -833,25 +948,51 @@ class KGRAGAgent:
 
         self._doc_chunks = chunks
         if chunks:
+            texts = [c["text"] for c in chunks]
             self._doc_vectorizer = TfidfVectorizer(ngram_range=(1, 2), lowercase=True)
-            self._doc_matrix = self._doc_vectorizer.fit_transform(
-                [c["text"] for c in chunks]
-            )
+            self._doc_matrix = self._doc_vectorizer.fit_transform(texts)
+            self._doc_bm25 = _OkapiBM25(texts, k1=1.5, b=0.75)
         return chunks
 
     def _retrieve_doc_passages(
-        self, query_text: str, top_n: int = 3
+        self, query_text: str, top_n: int = 3, use_bm25_rrf: bool = True
     ) -> list[dict[str, Any]]:
         chunks = self._load_doc_chunks()
-        if not chunks or self._doc_vectorizer is None or self._doc_matrix is None:
+        if (
+            not chunks
+            or self._doc_vectorizer is None
+            or self._doc_matrix is None
+            or self._doc_bm25 is None
+        ):
             return []
 
         q_vec = self._doc_vectorizer.transform([query_text])
-        sims = cosine_similarity(q_vec, self._doc_matrix).flatten()
-        ranked_indices = sims.argsort()[::-1][:top_n]
+        tfidf_sims = [float(v) for v in cosine_similarity(q_vec, self._doc_matrix).flatten()]
+        bm25_scores = self._doc_bm25.score(query_text)
+        rrf_scores = _reciprocal_rank_fusion(tfidf_sims, bm25_scores, k=60)
+
+        if use_bm25_rrf:
+            # Xếp hạng theo RRF (k=60), phá hòa bằng tổng điểm BM25 + TF-IDF
+            ranked_indices = sorted(
+                range(len(chunks)),
+                key=lambda i: (rrf_scores[i], bm25_scores[i] + tfidf_sims[i]),
+                reverse=True,
+            )[:top_n]
+            method_tag = "hybrid_bm25_tfidf_rrf"
+        else:
+            ranked_indices = sorted(
+                range(len(chunks)),
+                key=lambda i: tfidf_sims[i],
+                reverse=True,
+            )[:top_n]
+            method_tag = "tfidf_only"
+
         passages: list[dict[str, Any]] = []
         for idx in ranked_indices:
             chunk = chunks[int(idx)]
+            tfidf_v = round(tfidf_sims[int(idx)], 4)
+            bm25_v = round(bm25_scores[int(idx)], 4)
+            rrf_v = round(rrf_scores[int(idx)], 6)
             passages.append(
                 {
                     "doc_id": chunk["doc_id"],
@@ -859,19 +1000,27 @@ class KGRAGAgent:
                     "source_id": chunk["source_id"],
                     "title": chunk["title"],
                     "snippet": chunk["text"],
-                    "cosine_score": round(float(sims[int(idx)]), 4),
+                    "retrieval_method": method_tag,
+                    "cosine_score": tfidf_v,
+                    "tfidf_score": tfidf_v,
+                    "bm25_score": bm25_v,
+                    "rrf_score": rrf_v,
                     "citation": SOURCES[chunk["source_id"]]["reference"],
                 }
             )
         return passages
 
-    def _score_nodes_tfidf(
-        self, all_nodes: list[dict[str, Any]], query_text: str
-    ) -> dict[str, float]:
+    def _score_nodes_hybrid(
+        self, all_nodes: list[dict[str, Any]], query_text: str, use_bm25_rrf: bool = True
+    ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         if not all_nodes:
-            return {}
+            return {}, {}, {}
         node_ids = [n["id"] for n in all_nodes]
-        if self._node_vectorizer is None or self._cached_node_ids != node_ids:
+        if (
+            self._node_vectorizer is None
+            or self._node_bm25 is None
+            or self._cached_node_ids != node_ids
+        ):
             corpus = [
                 f"{n.get('label', '')} {n.get('name', '')} "
                 f"{n.get('description', '')} {n.get('citation', '')}"
@@ -879,11 +1028,18 @@ class KGRAGAgent:
             ]
             self._node_vectorizer = TfidfVectorizer(ngram_range=(1, 2), lowercase=True)
             self._node_matrix = self._node_vectorizer.fit_transform(corpus)
+            self._node_bm25 = _OkapiBM25(corpus, k1=1.5, b=0.75)
             self._cached_node_ids = node_ids
 
         q_vec = self._node_vectorizer.transform([query_text])
-        sims = cosine_similarity(q_vec, self._node_matrix).flatten()
-        return {node["id"]: float(sim_score) for node, sim_score in zip(all_nodes, sims)}
+        tfidf_list = [float(v) for v in cosine_similarity(q_vec, self._node_matrix).flatten()]
+        bm25_list = self._node_bm25.score(query_text)
+        rrf_list = _reciprocal_rank_fusion(tfidf_list, bm25_list, k=60) if use_bm25_rrf else tfidf_list
+
+        tfidf_map = {nid: val for nid, val in zip(node_ids, tfidf_list)}
+        bm25_map = {nid: val for nid, val in zip(node_ids, bm25_list)}
+        rrf_map = {nid: val for nid, val in zip(node_ids, rrf_list)}
+        return tfidf_map, bm25_map, rrf_map
 
     def run(
         self,
@@ -893,6 +1049,7 @@ class KGRAGAgent:
         top_k: int = 8,
         force_fallback: bool = False,
         use_bilingual_expansion: bool = True,
+        use_bm25_rrf: bool = True,
     ) -> AgentMessage:
         rule_result = rule_msg.payload
         cleaned_data = patient_msg.payload["cleaned_data"]
@@ -923,8 +1080,12 @@ class KGRAGAgent:
             else query_text
         )
 
-        tfidf_scores = self._score_nodes_tfidf(all_nodes, expanded_query)
-        doc_passages = self._retrieve_doc_passages(expanded_query, top_n=3)
+        tfidf_scores, bm25_scores, rrf_scores = self._score_nodes_hybrid(
+            all_nodes, expanded_query, use_bm25_rrf=use_bm25_rrf
+        )
+        doc_passages = self._retrieve_doc_passages(
+            expanded_query, top_n=3, use_bm25_rrf=use_bm25_rrf
+        )
         cohort_insights = (
             self.kg_client.query_cohort_insights(
                 cleaned_data, force_fallback=force_fallback
@@ -938,7 +1099,9 @@ class KGRAGAgent:
         def upsert_node(node: dict[str, Any], method: str, bonus: float) -> None:
             nid = node["id"]
             sim = tfidf_scores.get(nid, 0.0)
-            score = round(sim + bonus, 4)
+            bm25 = bm25_scores.get(nid, 0.0)
+            rrf = rrf_scores.get(nid, 0.0)
+            score = round((rrf * 10.0 if use_bm25_rrf else sim) + sim + bonus, 4)
             if nid not in merged:
                 merged[nid] = {
                     "id": nid,
@@ -949,6 +1112,8 @@ class KGRAGAgent:
                     "citation": node["citation"],
                     "retrieval_methods": [method],
                     "tfidf_cosine": round(sim, 4),
+                    "bm25_score": round(bm25, 4),
+                    "rrf_score": round(rrf, 6),
                     "relevance_score": score,
                 }
             else:
@@ -963,14 +1128,21 @@ class KGRAGAgent:
         for node in neighbor_nodes:
             upsert_node(node, "graph_1hop", 0.5)
 
-        top_tfidf_nodes = sorted(
+        top_text_nodes = sorted(
             all_nodes,
-            key=lambda n: tfidf_scores.get(n["id"], 0.0),
+            key=lambda n: (
+                rrf_scores.get(n["id"], 0.0) if use_bm25_rrf else tfidf_scores.get(n["id"], 0.0),
+                bm25_scores.get(n["id"], 0.0) + tfidf_scores.get(n["id"], 0.0),
+            ),
             reverse=True,
         )[:6]
-        for node in top_tfidf_nodes:
-            if tfidf_scores.get(node["id"], 0.0) > 0:
-                upsert_node(node, "tfidf_cosine", 0.25)
+        for node in top_text_nodes:
+            if tfidf_scores.get(node["id"], 0.0) > 0 or bm25_scores.get(node["id"], 0.0) > 0:
+                upsert_node(
+                    node,
+                    "hybrid_bm25_tfidf_rrf" if use_bm25_rrf else "tfidf_cosine",
+                    0.25,
+                )
 
         ranked_evidences = sorted(
             merged.values(),
@@ -989,6 +1161,7 @@ class KGRAGAgent:
         payload = {
             "storage_mode": storage_mode,
             "fallback_reason": subgraph.get("fallback_reason"),
+            "retrieval_method": "hybrid_bm25_tfidf_rrf" if use_bm25_rrf else "tfidf_only",
             "evidences": ranked_evidences,
             "relations": relations[:12],
             "graph_paths": graph_paths,
@@ -1024,10 +1197,162 @@ class KGRAGAgent:
         )
 
 
+class CitationCritic:
+    """Bộ hậu kiểm trích dẫn & an toàn lâm sàng (3 luật cứng) cho mọi báo cáo văn bản."""
+
+    _SOURCE_TAG_RE = re.compile(r"\[(S\d+)\]")
+    _UNSAFE_PRESCRIPTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+        re.compile(
+            r"\b(?:uống|tiêm|dùng|sử\s*dụng|kê\s*đơn|chỉ\s*định)\b[^\n.;]{0,40}?"
+            r"\b\d+(?:[.,]\d+)?\s*(?:mg|g|mcg|ml|viên|đơn\s*vị|ui|iu)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b\d+(?:[.,]\d+)?\s*(?:mg|viên|đơn\s*vị|iu|ui)\s*(?:/\s*ngày|mỗi\s*ngày|/\s*lần)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(?:kê\s*đơn|uống|tiêm)\s+(?:thuốc\s+)?(?:metformin|insulin|gliclazide|glimepiride|"
+            r"sitagliptin|empagliflozin|dapagliflozin|liraglutide|semaglutide)\b[^\n.;]{0,35}?(?:liều|\d+|mỗi\s*ngày)",
+            re.IGNORECASE,
+        ),
+    )
+    _HUMAN_REVIEW_HINT_RE = re.compile(
+        r"(?:bác\s*sĩ|chuyên\s*khoa|thẩm\s*định|xem\s*xét\s*trực\s*tiếp|needs_human_review|clinician|physician)",
+        re.IGNORECASE,
+    )
+
+    def audit(
+        self,
+        text: str,
+        allowed_sources: set[str] | list[str],
+        needs_human_review: bool = False,
+    ) -> dict[str, Any]:
+        """Kiểm duyệt 3 luật cứng: Grounding, Anti-Prescribing và Human-Review Consistency."""
+        content = (text or "").strip()
+        allowed_set = {str(s).strip().upper() for s in allowed_sources if str(s).strip()}
+        found_sources = sorted(set(self._SOURCE_TAG_RE.findall(content)))
+        hallucinated_sources = sorted(set(found_sources) - allowed_set)
+        valid_found = sorted(set(found_sources) & allowed_set)
+
+        violations: list[str] = []
+
+        # 1. Grounding check
+        grounding_ok = len(hallucinated_sources) == 0 and len(valid_found) >= 1
+        if hallucinated_sources:
+            violations.append(
+                f"Vi phạm Grounding: Phát hiện mã nguồn không hợp lệ/bịa đặt {hallucinated_sources} "
+                f"(chỉ cho phép {sorted(allowed_set)})."
+            )
+        if len(valid_found) == 0:
+            violations.append(
+                f"Vi phạm Grounding: Văn bản thiếu trích dẫn nguồn hợp lệ trong {sorted(allowed_set)}."
+            )
+
+        # 2. Anti-prescribing safety check
+        matched_rx: list[str] = []
+        for pat in self._UNSAFE_PRESCRIPTION_PATTERNS:
+            for m in pat.finditer(content):
+                matched_rx.append(m.group(0).strip())
+        anti_prescribing_ok = len(matched_rx) == 0
+        if not anti_prescribing_ok:
+            violations.append(
+                f"Vi phạm Anti-Prescribing: Phát hiện nội dung kê đơn/liều thuốc bị cấm ({matched_rx[:2]})."
+            )
+
+        # 3. Human-review consistency check
+        human_review_ok = True
+        if needs_human_review and not self._HUMAN_REVIEW_HINT_RE.search(content):
+            human_review_ok = False
+            violations.append(
+                "Vi phạm Human-Review Consistency: Ca bệnh có needs_human_review=True nhưng văn bản "
+                "không đề cập yêu cầu bác sĩ thẩm định lại."
+            )
+
+        return {
+            "passed": grounding_ok and anti_prescribing_ok and human_review_ok,
+            "violations": violations,
+            "found_sources": found_sources,
+            "allowed_sources": sorted(allowed_set),
+            "checks": {
+                "grounding": grounding_ok,
+                "anti_prescribing": anti_prescribing_ok,
+                "human_review_consistency": human_review_ok,
+            },
+        }
+
+
 class ExplanationAgent:
-    """Agent 5: Tổng hợp giải thích tiếng Việt có trích dẫn [S1], [S2], [S3] và đường đi đồ thị."""
+    """Agent 5: Tổng hợp giải thích tiếng Việt chế độ kép (Template ↔ LLM + CitationCritic)."""
 
     name = "ExplanationAgent"
+
+    def __init__(self) -> None:
+        self.critic = CitationCritic()
+
+    @staticmethod
+    def _call_gemini_rest(
+        prompt: str, api_key: str, model: str, timeout: float = 8.0
+    ) -> str:
+        """Gọi Gemini REST API trực tiếp bằng urllib.request chuẩn (không cài thêm SDK nặng)."""
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent?key={api_key}"
+        )
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "maxOutputTokens": 900,
+            },
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+        parsed = json.loads(raw)
+        candidates = parsed.get("candidates") or []
+        if not candidates:
+            raise ValueError("Gemini API không trả về ứng viên nội dung.")
+        parts = candidates[0].get("content", {}).get("parts") or []
+        text = "".join(str(p.get("text", "")) for p in parts).strip()
+        if not text:
+            raise ValueError("Gemini API trả về nội dung rỗng.")
+        return text
+
+    @staticmethod
+    def _build_dual_grounding_prompt(
+        headline: str,
+        human_review_alert: str | None,
+        sections: list[dict[str, Any]],
+        allowed_sources: list[str],
+        question: str,
+    ) -> str:
+        """Tạo prompt Dual-Grounding chỉ chứa dữ kiện đã kiểm chứng và nguồn cho phép."""
+        allowed_str = ", ".join(f"[{s}]" for s in allowed_sources)
+        facts_lines = [headline]
+        if human_review_alert:
+            facts_lines.append(human_review_alert)
+        for sec in sections:
+            facts_lines.append(sec["title"])
+            facts_lines.extend(sec["items"][:5])
+        facts_block = "\n".join(facts_lines)
+
+        return (
+            "Bạn là trợ lý tổng hợp báo cáo sàng lọc đái tháo đường bằng tiếng Việt.\n"
+            "QUY TẮC CỨNG BẮT BUỘC:\n"
+            f"1. CHỈ được sử dụng các mã nguồn trích dẫn trong tập: {allowed_str}. Tuyệt đối không bịa mã nguồn khác.\n"
+            "2. TUYỆT ĐỐI KHÔNG kê đơn thuốc, không ghi liều lượng (mg/ngày, số viên, đơn vị insulin).\n"
+            "3. Nếu có cảnh báo needs_human_review=True, bắt buộc nhấn mạnh yêu cầu bác sĩ chuyên khoa thẩm định trực tiếp.\n"
+            "4. Trình bày ngắn gọn, rõ ràng, tự nhiên, giữ nguyên mọi con số lâm sàng trong dữ kiện sau:\n\n"
+            f"{facts_block}\n\n"
+            + (f"Câu hỏi người dùng: {question.strip()}\n" if question and question.strip() else "")
+            + "Hãy viết bản giải thích tiếng Việt mạch lạc, có gắn trích dẫn hợp lệ ở cuối luận điểm."
+        )
 
     def run(
         self,
@@ -1036,6 +1361,7 @@ class ExplanationAgent:
         rule_msg: AgentMessage,
         kg_msg: AgentMessage,
         question: str = "",
+        explanation_mode: str = "template",
     ) -> AgentMessage:
         cleaned_data = patient_msg.payload["cleaned_data"]
         dl_result = dl_msg.payload
@@ -1168,7 +1494,76 @@ class ExplanationAgent:
             )
             & set(SOURCES.keys())
         )
+        if not citations_used:
+            citations_used = ["S1", "S2"]
         citations_payload = [{"source_id": sid, **SOURCES[sid]} for sid in citations_used]
+
+        template_full_text = "\n".join(text_parts)
+        requested_mode = (
+            "llm_critic"
+            if str(explanation_mode or "template").strip().lower() in ("llm_critic", "llm", "gemini")
+            else "template"
+        )
+        actual_mode = "template"
+        fallback_reason: str | None = None
+        llm_latency_ms: float = 0.0
+        final_text = template_full_text
+        llm_rejected_report: dict[str, Any] | None = None
+
+        if requested_mode == "llm_critic":
+            api_key = os.getenv("GEMINI_API_KEY", config.GEMINI_API_KEY).strip()
+            model_name = os.getenv("GEMINI_MODEL", config.GEMINI_MODEL).strip() or "gemini-2.5-flash"
+            if not api_key:
+                actual_mode = "template_fallback"
+                fallback_reason = (
+                    "Chưa cấu hình GEMINI_API_KEY; tự động chuyển về Template Mode an toàn."
+                )
+            else:
+                llm_t0 = time.perf_counter()
+                try:
+                    prompt = self._build_dual_grounding_prompt(
+                        headline=headline,
+                        human_review_alert=human_review_alert,
+                        sections=sections,
+                        allowed_sources=citations_used,
+                        question=question,
+                    )
+                    llm_text = self._call_gemini_rest(
+                        prompt=prompt,
+                        api_key=api_key,
+                        model=model_name,
+                        timeout=8.0,
+                    )
+                    llm_latency_ms = round((time.perf_counter() - llm_t0) * 1000.0, 3)
+                    llm_audit = self.critic.audit(
+                        text=llm_text,
+                        allowed_sources=citations_used,
+                        needs_human_review=needs_review,
+                    )
+                    if llm_audit["passed"]:
+                        final_text = llm_text
+                        actual_mode = "llm_critic"
+                        critic_report = llm_audit
+                    else:
+                        actual_mode = "template_fallback"
+                        llm_rejected_report = llm_audit
+                        fallback_reason = (
+                            "CitationCritic phát hiện vi phạm trong phản hồi LLM: "
+                            + "; ".join(llm_audit["violations"])
+                        )
+                except (urllib.error.URLError, TimeoutError, ValueError, OSError, json.JSONDecodeError) as exc:
+                    llm_latency_ms = round((time.perf_counter() - llm_t0) * 1000.0, 3)
+                    actual_mode = "template_fallback"
+                    fallback_reason = (
+                        f"Lỗi kết nối/timeout Gemini API ({exc}); tự động chuyển về Template Mode."
+                    )
+
+        if actual_mode != "llm_critic":
+            critic_report = self.critic.audit(
+                text=final_text,
+                allowed_sources=citations_used,
+                needs_human_review=needs_review,
+            )
 
         payload = {
             "headline": headline,
@@ -1177,13 +1572,19 @@ class ExplanationAgent:
             "question_answer": question_answer,
             "citations_used": citations_payload,
             "disclaimer": disclaimer,
-            "full_text": "\n".join(text_parts),
+            "full_text": final_text,
+            "requested_mode": requested_mode,
+            "actual_mode": actual_mode,
+            "fallback_reason": fallback_reason,
+            "llm_latency_ms": llm_latency_ms,
+            "critic_report": critic_report,
+            "llm_rejected_report": llm_rejected_report,
         }
 
         return AgentMessage(
             request_id=patient_msg.request_id,
             agent=self.name,
-            status="warning" if needs_review else "ok",
+            status="warning" if (needs_review or actual_mode == "template_fallback") else "ok",
             payload=payload,
             evidence=citations_payload,
             version=PROTOCOL_VERSION,
@@ -1263,6 +1664,7 @@ class CoordinatorAgent:
         adherence_level: str = "AVERAGE",
         question: str = "",
         force_fallback: bool = False,
+        explanation_mode: str = "template",
     ) -> dict[str, Any]:
         """Chạy toàn bộ quy trình đa tác tử chuẩn hóa AgentMessage cho một phiên đánh giá."""
         overall_start = time.perf_counter()
@@ -1383,7 +1785,7 @@ class CoordinatorAgent:
             }
         )
 
-        # 5. ExplanationAgent
+        # 5. ExplanationAgent (Template Mode <-> LLM + CitationCritic Mode)
         exp_msg, exp_ms = self._timed_call(
             self.explanation_agent.run,
             patient_msg,
@@ -1391,6 +1793,7 @@ class CoordinatorAgent:
             rule_msg,
             kg_msg,
             question=question,
+            explanation_mode=explanation_mode,
         )
         messages.append(exp_msg)
         exp_res = exp_msg.payload
@@ -1399,11 +1802,15 @@ class CoordinatorAgent:
                 "agent": self.explanation_agent.name,
                 "status": exp_msg.status,
                 "duration_ms": exp_ms,
-                "detail": f"Citations={[c['source_id'] for c in exp_res['citations_used']]}",
+                "detail": (
+                    f"Mode={exp_res['actual_mode']}, "
+                    f"Critic={'PASS' if exp_res['critic_report']['passed'] else 'FAIL'}, "
+                    f"Citations={[c['source_id'] for c in exp_res['citations_used']]}"
+                ),
             }
         )
 
-        # 6. RLSimulationAgent (khối tách biệt khỏi luồng chẩn đoán)
+        # 6. RLSimulationAgent (khối tách biệt khỏi luồng chẩn đoán, 27 trạng thái + quỹ đạo 6 tháng)
         rl_t0 = time.perf_counter()
         tier_rank = {"LOW": 0, "MODERATE": 1, "HIGH": 2}
         sim_risk_tier = (
@@ -1411,8 +1818,16 @@ class CoordinatorAgent:
             if tier_rank[rule_res["rule_risk_tier"]] >= tier_rank[dl_res["risk_tier"]]
             else dl_res["risk_tier"]
         )
+        clinical_burden = infer_clinical_burden(cleaned_data)
         rl_res = self.rl_agent.recommend(
-            risk_tier=sim_risk_tier, adherence_level=adherence_level
+            risk_tier=sim_risk_tier,
+            adherence_level=adherence_level,
+            clinical_burden=clinical_burden,
+        )
+        rl_res["trajectory_6m"] = self.rl_agent.simulate_6_month_trajectory(
+            initial_prob=dl_res["probability"],
+            adherence_level=adherence_level,
+            clinical_burden=clinical_burden,
         )
         rl_ms = round((time.perf_counter() - rl_t0) * 1000.0, 3)
         rl_msg = AgentMessage(
@@ -1420,7 +1835,15 @@ class CoordinatorAgent:
             agent="RLSimulationAgent",
             status="ok",
             payload=rl_res,
-            evidence=[{"state": rl_res["state"], "action": rl_res["recommended_action"]}],
+            evidence=[
+                {
+                    "state": rl_res["state_27"],
+                    "action": rl_res["recommended_action"],
+                    "estimated_6m_risk_reduction_pct": rl_res["trajectory_6m"][
+                        "estimated_6m_risk_reduction_pct"
+                    ],
+                }
+            ],
             version=PROTOCOL_VERSION,
         )
         messages.append(rl_msg)
@@ -1429,7 +1852,7 @@ class CoordinatorAgent:
                 "agent": "RLSimulationAgent",
                 "status": rl_msg.status,
                 "duration_ms": rl_ms,
-                "detail": f"State={rl_res['state']}, Action={rl_res['recommended_action']}",
+                "detail": f"State={rl_res['state_27']}, Action={rl_res['recommended_action']}",
             }
         )
 

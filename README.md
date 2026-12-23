@@ -1,6 +1,6 @@
-# Diabetes MAS v3.2 — Hệ Đa Tác Tử Thông Minh Hỗ Trợ Sàng Lọc Đái Tháo Đường Type 2
+# Diabetes MAS v3.5 — Hệ Đa Tác Tử Thông Minh Hỗ Trợ Sàng Lọc Đái Tháo Đường Type 2
 
-> **English Summary:** *Diabetes MAS v3.2* (`diabetes_mas_final`) is an explainable, safety-critical **7-Agent Multi-Agent System** for Type 2 Diabetes screening, Minimal Counterfactual XAI, Uncertainty-Band clinical safety, Ablation verification, and simulated adherence intervention built on the real **Pima Indians Diabetes** dataset (`768` samples, `8` biological features). It combines an **Isotonic-Calibrated MLP** (`early_stopping=True`, optimal OOF CV threshold `0.33`, vectorized Minimal Counterfactual XAI), an **ADA/WHO/Vietnam MoH Rule Engine** with **DL–Rule conflict flagging & Uncertainty Band `[0.28, 0.38]` (`needs_human_review`)**, a **2-Layer Hybrid Knowledge Graph RAG** (`49 :KBEntity` + `12 :CohortGroup` Pima epidemiology strata + `75` relations on `Neo4j AuraDB Cloud` with automatic `NetworkX` Circuit Breaker fallback & `force_fallback` outage demo), an **`AbstentionGuardrail`** (`POST /api/ask`) preventing hallucinated diagnosis for individuals without lab metrics, **Persistent `:AuditLog` + `GET /health`**, a decoupled **Tabular Q-Learning simulation agent**, and a Flask Web Dashboard backed by `pytest` (**18/18 PASSED**).
+> **English Summary:** *Diabetes MAS v3.5* (`diabetes_mas_final`) is an explainable, safety-critical **7-Agent Multi-Agent System** for Type 2 Diabetes screening, Minimal Counterfactual XAI, Uncertainty-Band clinical safety, 4-part Ablation verification, and 6-month adherence simulation built on the real **Pima Indians Diabetes** dataset (`768` samples, `8` biological features). It combines an **Isotonic-Calibrated MLP** (`early_stopping=True`, optimal OOF CV threshold `0.33`, vectorized Minimal Counterfactual XAI), an **ADA/WHO/Vietnam MoH Rule Engine** with **DL–Rule conflict flagging & Uncertainty Band `[0.28, 0.38]`**, a **2-Layer Hybrid Knowledge Graph + BM25/TF-IDF/RRF RAG** (`49 :KBEntity` + `12 :CohortGroup` + `75` relations on `Neo4j AuraDB Cloud` + `kb/synonyms_vi_en.json` + automatic `NetworkX` Circuit Breaker fallback), a **27-State Tabular Q-Learning agent with 6-month trajectory rollout** (`5,000` episodes), **Dual-Mode Explanation (`Template` ↔ `LLM + CitationCritic`)**, an **`AbstentionGuardrail`** (`POST /api/ask`), **Persistent `:AuditLog` + `GET /health`**, and a Flask Web Dashboard backed by `pytest` (**22/22 PASSED**).
 
 ---
 
@@ -46,8 +46,9 @@ diabetes_mas_final/
 │   ├── kb_data.py                     # 49 thực thể (6 nhóm) & 55 quan hệ (5 loại), trích dẫn S1/S2/S3
 │   ├── build_cypher.py                # Xuất script Cypher -> kb/DB_diabet.cypher
 │   ├── DB_diabet.cypher               # Script khởi tạo cơ sở dữ liệu Neo4j
-│   ├── load_kb.py                     # Neo4j loader (2 Cypher/req) + Circuit Breaker + LocalGraphStore
-│   └── medical_docs/                  # Tài liệu tóm tắt hướng dẫn y khoa cho Hybrid RAG
+│   ├── load_kb.py                     # Neo4j 2-layer loader (49 KBEntity + 12 CohortGroup) + Circuit Breaker + LocalGraphStore
+│   ├── synonyms_vi_en.json            # Từ điển song ngữ Việt–Anh (lâm sàng + triệu chứng đời thường)
+│   └── medical_docs/                  # Tài liệu tóm tắt hướng dẫn y khoa cho Hybrid BM25 + TF-IDF + RRF RAG
 │       ├── S1_byt_vn.txt              # [S1] Bộ Y tế Việt Nam (QĐ 5481/QĐ-BYT)
 │       ├── S2_ada_care.txt            # [S2] ADA Standards of Care in Diabetes
 │       └── S3_who_guidelines.txt      # [S3] WHO PEN / HEARTS / SHAKE
@@ -66,7 +67,7 @@ diabetes_mas_final/
 │   └── index.html                     # Giao diện Web Flask (vis-network, Chart.js, Outage Switch, In PDF A4)
 ├── tests/
 │   ├── test_features.py               # 4 tests: schema, chống rò rỉ dữ liệu & validation sinh học
-│   └── test_mas.py                    # 14 tests: AgentMessage, xung đột, uncertainty, counterfactual, cohort, guardrail, health
+│   └── test_mas.py                    # 18 tests: AgentMessage, xung đột, uncertainty, counterfactual, cohort, guardrail, BM25+RRF, 27-state RL, CitationCritic, health
 ├── logs/                              # Chứa logs/audit.jsonl ghi nhận an toàn đa luồng
 ├── Dockerfile & render.yaml           # Cấu hình triển khai Cloud (Render / Hugging Face Spaces)
 ├── intent_guardrail.py                # Cổng phân loại ý định & chống suy đoán (AbstentionGuardrail)
@@ -131,7 +132,7 @@ python evaluate_ablation.py
 python rl_agent.py
 python evaluate_mas.py
 
-# 5. Kiểm thử toàn bộ hệ thống (18/18 PASSED)
+# 5. Kiểm thử toàn bộ hệ thống (22/22 PASSED)
 python -m pytest -v
 
 # 6. Khởi động Web Dashboard tại http://127.0.0.1:5000
@@ -152,23 +153,24 @@ python app.py
 
 - **Top 3 đặc trưng quan trọng nhất (Permutation Importance, `ROC-AUC`):** `Glucose` (`+0.118262`), `BMI` (`+0.036494`), `Age` (`+0.026549`).
 
-### B. Kết quả Ablation Study (`models/ablation_results.json`)
+### B. Kết quả Ablation Study 1–4 (`models/ablation_results.json`)
 
 - **Ablation 1 (Hiệu chuẩn & Ngưỡng trên Test `n=154`):** Chuyển từ `MLP Calibrated (t=0.50)` sang `MLP Calibrated (t=0.33)` tăng **F1** từ `0.5905` $\rightarrow$ **`0.6912`**, tăng **Recall** từ `57.41%` $\rightarrow$ **`87.04%`**, **giảm FN từ `23` xuống `7` ca (-69.6%)**.
-- **Ablation 2 (`DL + RuleBasedAgent`):** Bắt lại thêm ca FN nhờ cờ `needs_human_review = True`, nâng **Effective Recall** từ `87.04%` $\rightarrow$ **`88.89%`** tại ngưỡng `0.33` (và từ `57.41%` $\rightarrow$ **`64.81%`** tại ngưỡng `0.50`).
-- **Ablation 3 (Mở rộng Song ngữ Việt–Anh trên 10 câu hỏi lâm sàng):** Tăng Cosine trung bình trên tài liệu ADA/WHO tiếng Anh (`S2`, `S3`) gấp **15 lần** (`0.0091` $\rightarrow$ **`0.1368`**), nâng tỷ lệ câu hỏi truy xuất được tài liệu tiếng Anh từ **`1/10`** lên **`9/10`** (`1/30` $\rightarrow$ `11/30` passages).
+- **Ablation 2 (`DL + RuleBasedAgent` gồm Uncertainty Band `[0.28, 0.38]`):** Bắt lại thêm ca FN nhờ cờ `needs_human_review = True`, nâng **Effective Recall** từ `87.04%` $\rightarrow$ **`90.74%`** tại ngưỡng `0.33` (và từ `57.41%` $\rightarrow$ **`72.22%`** tại ngưỡng `0.50`).
+- **Ablation 3 (Mở rộng Song ngữ `kb/synonyms_vi_en.json` trên 10 câu hỏi lâm sàng):** Tăng Cosine trung bình trên tài liệu ADA/WHO tiếng Anh (`S2`, `S3`) gấp **18.6 lần** (`0.0091` $\rightarrow$ **`0.1696`**), nâng độ phủ truy xuất EN lên **`10/10`** câu hỏi (`1/30` $\rightarrow$ **`20/30`** passages).
+- **Ablation 4 (TF-IDF thuần vs Hybrid BM25 + TF-IDF + RRF trên 10 câu hỏi triệu chứng đời thường tiếng Việt):** Nâng `Avg BM25` từ `6.2144` $\rightarrow$ **`17.6871`** (`Avg RRF = 0.032222`), tăng số đoạn tài liệu EN `S2`/`S3` truy xuất được từ **`1/30` (1/10 câu)** lên **`24/30` (10/10 câu)**.
 
-### C. Benchmark Hệ thống 7 Agents trên 50 ca bệnh thực tế (`models/mas_benchmark.json` — v3.2)
+### C. Benchmark Hệ thống 7 Agents trên 50 ca bệnh thực tế (`models/mas_benchmark.json` — v3.5)
 
 | Chỉ số đánh giá (50 mẫu phân tầng từ `diabetes_dataset.csv`) | Neo4j AuraDB Live (`83377747`) | Local Graph Fallback (`NetworkX`) |
 | :--- | :---: | :---: |
 | Tỷ lệ hoàn tất end-to-end | **`50/50 (100.0%)`** | **`50/50 (100.0%)`** |
 | Độ phủ trích dẫn nguồn chuẩn `[S1]`–`[S3]` | **`50/50 (100.0%)`** | **`50/50 (100.0%)`** |
 | Tỷ lệ kích hoạt cảnh báo `needs_human_review` (gồm Uncertainty Band) | **`6/50 (12.0%)`** | **`6/50 (12.0%)`** |
-| Độ trễ tổng (Avg / Median / P95) | **`213.509 / 177.118 / 288.876 ms`** | **`31.232 / 31.579 / 42.902 ms`** |
-| Độ trễ TB `KGRAGAgent` (2-Layer KG + Docs) | **`184.787 ms`** | **`7.726 ms`** |
-| RL Mô phỏng (`rl_agent.py`, 2,000 episodes) | `Mean Episode Reward = 78.7756` | `Mean Episode Reward = 78.7756` |
-| Kiểm thử tự động (`python -m pytest -v`) | **`18/18 test cases PASSED`** | **`18/18 test cases PASSED`** |
+| Độ trễ tổng (Avg / Median / P95) | **`225.608 / 195.120 / 260.982 ms`** | **`42.804 / 39.885 / 50.587 ms`** |
+| Độ trễ TB `KGRAGAgent` (2-Layer KG + BM25/RRF) | **`187.384 ms`** | **`12.493 ms`** |
+| RL 27 Trạng thái + Quỹ đạo 6 tháng (`rl_agent.py`, 5,000 episodes) | `Mean Episode Reward = 80.2673` | `Mean Episode Reward = 80.2673` |
+| Kiểm thử tự động (`python -m pytest -v`) | **`22/22 test cases PASSED`** | **`22/22 test cases PASSED`** |
 
 ---
 
