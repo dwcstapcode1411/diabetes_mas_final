@@ -472,3 +472,220 @@ def test_ablation_metrics_endpoint() -> None:
     assert "ablation_1_calibration_threshold" in ablation
     assert "ablation_2_dl_rule_conflict" in ablation
     assert "ablation_3_bilingual_rag" in ablation
+
+
+def test_uncertainty_band_triggers_human_review(tmp_path, monkeypatch) -> None:
+    """Test 10 (v3.2): Xác suất rơi vào vùng bất định [0.28, 0.38] -> bật borderline_uncertainty & needs_human_review."""
+    coordinator = CoordinatorAgent(audit_log_path=tmp_path / "audit_uncertainty.jsonl")
+    borderline_patient = {
+        "Pregnancies": 2,
+        "Glucose": 115,
+        "BloodPressure": 76,
+        "SkinThickness": 26,
+        "Insulin": 110,
+        "BMI": 28.5,
+        "DiabetesPedigreeFunction": 0.42,
+        "Age": 36,
+    }
+
+    def fake_borderline_dl(patient_msg: AgentMessage) -> AgentMessage:
+        return AgentMessage(
+            request_id=patient_msg.request_id,
+            agent="PredictionDLAgent",
+            status="ok",
+            payload={
+                "probability": 0.33,
+                "probability_percent": 33.0,
+                "predicted_class": 1,
+                "predicted_class_default_0_5": 0,
+                "optimal_threshold": 0.33,
+                "risk_tier": "LOW",
+                "thresholds": {"LOW": "< 0.35", "MODERATE": "0.35 - 0.65", "HIGH": "> 0.65"},
+                "feature_contributions": [],
+                "counterfactual": {"needed": False, "summary_vi": ""},
+                "model_path": "mocked_borderline_dl",
+            },
+            evidence=[],
+        )
+
+    monkeypatch.setattr(coordinator.dl_agent, "run", fake_borderline_dl)
+    try:
+        res = coordinator.assess(borderline_patient, adherence_level="AVERAGE")
+        assert res["is_valid"] is True
+        assert res["borderline_uncertainty"] is True
+        assert res["rule_analysis"]["borderline_uncertainty"] is True
+        assert res["needs_human_review"] is True
+        assert any("0.28–0.38" in r or "vùng bất định" in r for r in res["conflict_reasons"])
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_minimal_counterfactual_reduces_risk_below_threshold(tmp_path) -> None:
+    """Test 11 (v3.2): Ca nguy cơ cao sinh counterfactual đưa xác suất < 0.33 và bảo toàn Age/Pregnancies."""
+    coordinator = CoordinatorAgent(audit_log_path=tmp_path / "audit_cf.jsonl")
+    high_risk = {
+        "Pregnancies": 3,
+        "Glucose": 158,
+        "BloodPressure": 76,
+        "SkinThickness": 35,
+        "Insulin": 180,
+        "BMI": 34.5,
+        "DiabetesPedigreeFunction": 0.65,
+        "Age": 48,
+    }
+    try:
+        res = coordinator.assess(high_risk, adherence_level="POOR")
+        assert res["is_valid"] is True
+        cf = res["dl_prediction"]["counterfactual"]
+        assert cf["needed"] is True
+        assert cf["target_threshold"] == 0.33
+        assert cf["summary_vi"]
+
+        # Ít nhất 1 phương án (đơn biến hoặc phối hợp) đưa xác suất < 0.33
+        single_achieves = any(
+            opt["achieves_target"] and opt["projected_probability"] < 0.33
+            for opt in cf["single_feature_options"]
+        )
+        comb = cf["combined_plan"]
+        comb_achieves = bool(
+            comb and comb["achieves_target"] and comb["projected_probability"] < 0.33
+        )
+        assert single_achieves or comb_achieves
+
+        # Tuyệt đối không thay đổi Age, Pregnancies, DiabetesPedigreeFunction
+        assert all(
+            opt["feature"] in {"Glucose", "BMI", "BloodPressure"}
+            for opt in cf["single_feature_options"]
+        )
+        assert cf["unchanged_immutable"]["Age"] == 48.0
+        assert cf["unchanged_immutable"]["Pregnancies"] == 3.0
+        assert cf["unchanged_immutable"]["DiabetesPedigreeFunction"] == 0.65
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_cohort_epidemiology_evidence_returned() -> None:
+    """Test 12 (v3.2): KGRAGAgent trả về cohort_insights hợp lệ trên cả Neo4j và Local Fallback."""
+    rule_msg = AgentMessage(
+        request_id="req-cohort-test",
+        agent="RuleBasedAgent",
+        status="ok",
+        payload={
+            "triggered_rules": [
+                {
+                    "rule_id": "GLUCOSE_DIABETIC",
+                    "feature": "Glucose",
+                    "severity": "HIGH",
+                    "message": "Glucose >= 126 mg/dL",
+                    "source_id": "S2",
+                    "kb_ids": ["BIO_GLUCOSE_DIABETIC", "COND_T2D"],
+                }
+            ],
+            "kb_ids": ["BIO_GLUCOSE_DIABETIC", "COND_T2D", "RF_OBESE_BMI"],
+        },
+        evidence=[],
+    )
+    patient_msg = AgentMessage(
+        request_id="req-cohort-test",
+        agent="PatientDataAgent",
+        status="ok",
+        payload={
+            "cleaned_data": {
+                "Glucose": 158,
+                "BMI": 34.5,
+                "BloodPressure": 92,
+                "Age": 48,
+            }
+        },
+        evidence=[],
+    )
+
+    kg_agent = KGRAGAgent()
+    try:
+        for force_fb in (False, True):
+            msg = kg_agent.run(rule_msg, patient_msg, force_fallback=force_fb)
+            cohorts = msg.payload.get("cohort_insights", [])
+            assert len(cohorts) > 0
+            for ch in cohorts:
+                assert ch["sample_count"] > 0
+                assert 0.0 <= ch["prevalence_pct"] <= 100.0
+                assert ch["positive_count"] <= ch["sample_count"]
+                assert "768" in ch["summary_vi"]
+    finally:
+        kg_agent.kg_client.close()
+
+
+def test_abstention_guardrail_named_person(tmp_path) -> None:
+    """Test 13 (v3.2): POST /api/ask chặn suy đoán cho cá nhân không có chỉ số sinh hóa."""
+    audit_file = tmp_path / "audit_ask.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    try:
+        resp = client.post(
+            "/api/ask",
+            json={"question": "Thầy Quế có mắc bệnh tiểu đường hay không?"},
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["status"] == "INSUFFICIENT_INFO"
+        assert data["intent"] == "NAMED_PERSON_NO_METRICS"
+
+        # Kiểm tra không gọi PredictionDLAgent và có bước AbstentionGuardrail trong trace
+        trace_agents = [t["agent"] for t in data["trace"]]
+        msg_agents = [m["agent"] for m in data["raw_agent_messages"]]
+        assert "AbstentionGuardrail" in trace_agents
+        assert "PredictionDLAgent" not in trace_agents
+        assert "PredictionDLAgent" not in msg_agents
+
+        # Phải có trích dẫn [S1]/[S2] trong câu trả lời và bằng chứng
+        assert "[S1]" in data["answer"] or "[S2]" in data["answer"]
+        assert len(data["evidences"]) > 0
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_health_endpoint_and_audit_source(tmp_path) -> None:
+    """Test 14 (v3.2): GET /health đủ khóa trạng thái và GET /api/audit trả audit_source hợp lệ."""
+    audit_file = tmp_path / "audit_health.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    try:
+        # 1. GET /health
+        resp_health = client.get("/health")
+        assert resp_health.status_code == 200
+        h = resp_health.get_json()
+        assert h["status"] == "ok"
+        assert isinstance(h["model_ready"], bool)
+        assert h["neo4j_status"] in {"connected", "fallback"}
+        assert isinstance(h["kb_entities_count"], int) and h["kb_entities_count"] >= 49
+        assert isinstance(h["uptime_seconds"], (int, float)) and h["uptime_seconds"] >= 0
+
+        # 2. GET /api/audit khi tệp cục bộ rỗng (có thể fallback sang neo4j_persistent nếu AuraDB có log)
+        resp_audit_empty = client.get("/api/audit?limit=5")
+        assert resp_audit_empty.status_code == 200
+        ae = resp_audit_empty.get_json()
+        assert ae["audit_source"] in {"local_jsonl", "neo4j_persistent"}
+
+        # 3. Sau khi ghi 1 ca vào tệp cục bộ -> audit_source == "local_jsonl"
+        sample = {
+            "Pregnancies": 1,
+            "Glucose": 95,
+            "BloodPressure": 70,
+            "SkinThickness": 20,
+            "Insulin": 85,
+            "BMI": 23.0,
+            "DiabetesPedigreeFunction": 0.25,
+            "Age": 28,
+        }
+        assert client.post("/api/assess", json=sample).status_code == 200
+        resp_audit_local = client.get("/api/audit?limit=5")
+        assert resp_audit_local.status_code == 200
+        al = resp_audit_local.get_json()
+        assert al["audit_source"] == "local_jsonl"
+        assert al["count"] >= 1
+    finally:
+        coordinator.kg_agent.kg_client.close()

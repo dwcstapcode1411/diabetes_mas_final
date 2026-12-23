@@ -1,6 +1,6 @@
-# Diabetes MAS v3 — Hệ Đa Tác Tử Thông Minh Hỗ Trợ Sàng Lọc Đái Tháo Đường Type 2
+# Diabetes MAS v3.2 — Hệ Đa Tác Tử Thông Minh Hỗ Trợ Sàng Lọc Đái Tháo Đường Type 2
 
-> **English Summary:** *Diabetes MAS v3* (`diabetes_mas_final`) is an explainable, safety-critical **7-Agent Multi-Agent System** for Type 2 Diabetes screening, XAI attribution, Ablation verification, and simulated adherence intervention built on the real **Pima Indians Diabetes** dataset (`768` samples, `8` biological features). It combines an **Isotonic-Calibrated MLP** (`early_stopping=True`, optimal OOF CV threshold `0.33`), an **ADA/WHO/Vietnam MoH Rule Engine** with automatic **DL–Rule conflict flagging (`needs_human_review`)**, a **Hybrid Knowledge Graph RAG** (`Neo4j AuraDB Cloud` + automatic `NetworkX` Circuit Breaker fallback + `force_fallback` outage demo + bilingual Vietnamese–English TF-IDF retrieval over `S1`/`S2`/`S3` guidelines), a decoupled **Tabular Q-Learning simulation agent**, standardized **`AgentMessage` (v2.0)** communication, and a Flask Web Dashboard (`vis-network` Interactive Subgraph, `Chart.js` Calibration/Threshold curves, A4 PDF print) backed by `pytest` (**13/13 PASSED**).
+> **English Summary:** *Diabetes MAS v3.2* (`diabetes_mas_final`) is an explainable, safety-critical **7-Agent Multi-Agent System** for Type 2 Diabetes screening, Minimal Counterfactual XAI, Uncertainty-Band clinical safety, Ablation verification, and simulated adherence intervention built on the real **Pima Indians Diabetes** dataset (`768` samples, `8` biological features). It combines an **Isotonic-Calibrated MLP** (`early_stopping=True`, optimal OOF CV threshold `0.33`, vectorized Minimal Counterfactual XAI), an **ADA/WHO/Vietnam MoH Rule Engine** with **DL–Rule conflict flagging & Uncertainty Band `[0.28, 0.38]` (`needs_human_review`)**, a **2-Layer Hybrid Knowledge Graph RAG** (`49 :KBEntity` + `12 :CohortGroup` Pima epidemiology strata + `75` relations on `Neo4j AuraDB Cloud` with automatic `NetworkX` Circuit Breaker fallback & `force_fallback` outage demo), an **`AbstentionGuardrail`** (`POST /api/ask`) preventing hallucinated diagnosis for individuals without lab metrics, **Persistent `:AuditLog` + `GET /health`**, a decoupled **Tabular Q-Learning simulation agent**, and a Flask Web Dashboard backed by `pytest` (**18/18 PASSED**).
 
 ---
 
@@ -9,9 +9,9 @@
 Các mô hình học máy "hộp đen" đơn lẻ thường chỉ trả về một con số xác suất dự đoán mà thiếu căn cứ y khoa đối chiếu, không phát hiện được mâu thuẫn với ngưỡng lâm sàng chuẩn và dễ gây rủi ro âm tính giả. Dự án `diabetes_mas_final` triển khai kiến trúc **Hệ Đa Tác Tử Lai (Hybrid 7-Agent MAS — Project v2)** nhằm khắc phục triệt để các hạn chế đó:
 
 - **Chống rò rỉ dữ liệu & Kiểm định sinh học (`features.py`):** Ánh xạ chính xác **8 đặc trưng thực tế** (`Pregnancies`, `Glucose`, `BloodPressure`, `SkinThickness`, `Insulin`, `BMI`, `DiabetesPedigreeFunction`, `Age`), loại bỏ triệt để nhãn/cột rò rỉ (`Outcome`, `diabetes_stage`, `diabetes_risk_score`, ...) và chuyển giá trị `0` bất hợp lý thành `NaN` để điền khuyết trung vị trong `Pipeline`.
-- **Học sâu hiệu chỉnh xác suất & XAI (`train_model.py`, `PredictionDLAgent`):** Sử dụng `MLPClassifier(64, 32, 16)` có `early_stopping=True`, hiệu chỉnh xác suất `Isotonic` (`cv=3`), tối ưu ngưỡng quyết định theo 5-fold OOF CV (`optimal_threshold = 0.33`) và giải thích mức đóng góp từng chỉ số so với trung vị chuẩn.
-- **An toàn lâm sàng (`RuleBasedAgent`, `ExplanationAgent`):** Tự động bật cờ **`needs_human_review = True`** khi kết quả DL và luật lâm sàng ADA/WHO mâu thuẫn nhau; mọi giải thích tiếng Việt đều gắn mã trích dẫn **`[S1]`**, **`[S2]`**, **`[S3]`** và **tuyệt đối không tự ý kê đơn thuốc**.
-- **Hybrid RAG & Circuit Breaker (`kb/`, `KGRAGAgent`):** Tối ưu còn **2 truy vấn Cypher/request** trên Neo4j Desktop (`49` nodes, `55` relations) kết hợp mở rộng từ đồng nghĩa song ngữ Việt–Anh trên tài liệu `kb/medical_docs/*.txt`; tự động chuyển sang `LocalGraphStore` (`NetworkX`) với cooldown `30s` khi Neo4j ngắt kết nối.
+- **Học sâu hiệu chỉnh xác suất & Counterfactual XAI (`train_model.py`, `PredictionDLAgent`):** Sử dụng `MLPClassifier(64, 32, 16)` có `early_stopping=True`, hiệu chỉnh xác suất `Isotonic` (`cv=3`), tối ưu ngưỡng quyết định theo 5-fold OOF CV (`optimal_threshold = 0.33`), tính đóng góp biên từng chỉ số và **Gợi ý Phản thực tối thiểu (Minimal Counterfactual)** trên các biến khả thi (`Glucose`, `BMI`, `BloodPressure` — bảo toàn `Age`, `Pregnancies`, `DPF`).
+- **An toàn lâm sàng & Chống suy đoán (`RuleBasedAgent`, `intent_guardrail.py`, `ExplanationAgent`):** Tự động bật cờ **`needs_human_review = True`** khi DL mâu thuẫn luật ADA/WHO hoặc xác suất rơi vào **Vùng bất định cận ngưỡng (`0.28–0.38`)**; bổ sung **`AbstentionGuardrail` (`POST /api/ask`)** chặn tuyệt đối suy đoán khi người dùng hỏi về cá nhân cụ thể mà không có chỉ số sinh hóa (`INSUFFICIENT_INFO`); mọi giải thích đều trích dẫn **`[S1]`**, **`[S2]`**, **`[S3]`** và **tuyệt đối không tự ý kê đơn thuốc**.
+- **Đồ thị Tri thức 2 lớp & Persistent Audit (`kb/`, `KGRAGAgent`, `app.py`):** Gồm `49 :KBEntity` + `12 :CohortGroup` dịch tễ từ 768 bệnh án Pima (`75` quan hệ) trên Neo4j AuraDB Cloud kết hợp mở rộng song ngữ Việt–Anh trên `kb/medical_docs/*.txt`, chuyển mạch **Circuit Breaker** sang `LocalGraphStore` (`NetworkX`), ghi **`:AuditLog` bền vững** khi container Render khởi động lại và cung cấp `GET /health`.
 
 ---
 
@@ -66,9 +66,10 @@ diabetes_mas_final/
 │   └── index.html                     # Giao diện Web Flask (vis-network, Chart.js, Outage Switch, In PDF A4)
 ├── tests/
 │   ├── test_features.py               # 4 tests: schema, chống rò rỉ dữ liệu & validation sinh học
-│   └── test_mas.py                    # 9 tests: AgentMessage, xung đột, force_fallback, ablation API
+│   └── test_mas.py                    # 14 tests: AgentMessage, xung đột, uncertainty, counterfactual, cohort, guardrail, health
 ├── logs/                              # Chứa logs/audit.jsonl ghi nhận an toàn đa luồng
 ├── Dockerfile & render.yaml           # Cấu hình triển khai Cloud (Render / Hugging Face Spaces)
+├── intent_guardrail.py                # Cổng phân loại ý định & chống suy đoán (AbstentionGuardrail)
 ├── evaluate_ablation.py               # Thực nghiệm Ablation Study & xuất biểu đồ 300 DPI
 ├── .env.example                       # Mẫu biến môi trường cục bộ
 ├── .gitignore
@@ -78,9 +79,9 @@ diabetes_mas_final/
 ├── train_model.py                     # Huấn luyện MLP Calibrated (early_stopping=True + threshold tuning)
 ├── evaluate_models.py                 # Đối chiếu MLP Calibrated vs RandomForest vs LogisticRegression
 ├── rl_agent.py                        # Tác tử RL mô phỏng (Tabular Q-Learning 9 states x 5 actions)
-├── agents.py                          # Cài đặt hệ 7 Agents & CoordinatorAgent
+├── agents.py                          # Cài đặt hệ 7 Agents, Counterfactual XAI & CoordinatorAgent
 ├── evaluate_mas.py                    # Benchmark toàn hệ thống trên 50 ca bệnh thực tế
-├── app.py                             # Flask API (GET /, POST /api/assess, GET /api/audit, GET /api/metrics)
+├── app.py                             # Flask API (GET /, /health, /api/audit, /api/metrics; POST /api/assess, /api/ask)
 ├── requirements.txt
 ├── README.md
 └── REPORT_V2.md                       # Báo cáo kỹ thuật đầy đủ 9 chương
@@ -130,7 +131,7 @@ python evaluate_ablation.py
 python rl_agent.py
 python evaluate_mas.py
 
-# 5. Kiểm thử toàn bộ hệ thống (13/13 PASSED)
+# 5. Kiểm thử toàn bộ hệ thống (18/18 PASSED)
 python -m pytest -v
 
 # 6. Khởi động Web Dashboard tại http://127.0.0.1:5000
@@ -157,17 +158,17 @@ python app.py
 - **Ablation 2 (`DL + RuleBasedAgent`):** Bắt lại thêm ca FN nhờ cờ `needs_human_review = True`, nâng **Effective Recall** từ `87.04%` $\rightarrow$ **`88.89%`** tại ngưỡng `0.33` (và từ `57.41%` $\rightarrow$ **`64.81%`** tại ngưỡng `0.50`).
 - **Ablation 3 (Mở rộng Song ngữ Việt–Anh trên 10 câu hỏi lâm sàng):** Tăng Cosine trung bình trên tài liệu ADA/WHO tiếng Anh (`S2`, `S3`) gấp **15 lần** (`0.0091` $\rightarrow$ **`0.1368`**), nâng tỷ lệ câu hỏi truy xuất được tài liệu tiếng Anh từ **`1/10`** lên **`9/10`** (`1/30` $\rightarrow$ `11/30` passages).
 
-### C. Benchmark Hệ thống 7 Agents trên 50 ca bệnh thực tế (`models/mas_benchmark.json`)
+### C. Benchmark Hệ thống 7 Agents trên 50 ca bệnh thực tế (`models/mas_benchmark.json` — v3.2)
 
 | Chỉ số đánh giá (50 mẫu phân tầng từ `diabetes_dataset.csv`) | Neo4j AuraDB Live (`83377747`) | Local Graph Fallback (`NetworkX`) |
 | :--- | :---: | :---: |
 | Tỷ lệ hoàn tất end-to-end | **`50/50 (100.0%)`** | **`50/50 (100.0%)`** |
 | Độ phủ trích dẫn nguồn chuẩn `[S1]`–`[S3]` | **`50/50 (100.0%)`** | **`50/50 (100.0%)`** |
-| Tỷ lệ kích hoạt cảnh báo `needs_human_review` | **`4/50 (8.0%)`** | **`4/50 (8.0%)`** |
-| Độ trễ tổng (Avg / Median / P95) | **`193.298 / 164.035 / 257.923 ms`** | **`21.039 / 20.252 / 24.445 ms`** |
-| Độ trễ TB `KGRAGAgent` (2 Cypher/req vs RAM) | **`173.526 ms`** | **`5.412 ms`** |
+| Tỷ lệ kích hoạt cảnh báo `needs_human_review` (gồm Uncertainty Band) | **`6/50 (12.0%)`** | **`6/50 (12.0%)`** |
+| Độ trễ tổng (Avg / Median / P95) | **`213.509 / 177.118 / 288.876 ms`** | **`31.232 / 31.579 / 42.902 ms`** |
+| Độ trễ TB `KGRAGAgent` (2-Layer KG + Docs) | **`184.787 ms`** | **`7.726 ms`** |
 | RL Mô phỏng (`rl_agent.py`, 2,000 episodes) | `Mean Episode Reward = 78.7756` | `Mean Episode Reward = 78.7756` |
-| Kiểm thử tự động (`python -m pytest -v`) | **`13/13 test cases PASSED`** | **`13/13 test cases PASSED`** |
+| Kiểm thử tự động (`python -m pytest -v`) | **`18/18 test cases PASSED`** | **`18/18 test cases PASSED`** |
 
 ---
 

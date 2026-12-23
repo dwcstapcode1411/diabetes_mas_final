@@ -11,12 +11,20 @@ from pathlib import Path
 from typing import Any
 
 import joblib
+import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 import config
 from features import FEATURE_COLUMNS, FEATURE_SPECS, prepare_patient_dataframe, validate_patient_data
+from intent_guardrail import (
+    INTENT_GENERAL_MEDICAL_QA,
+    INTENT_INLINE_METRICS_QUERY,
+    INTENT_NAMED_PERSON_NO_METRICS,
+    REQUIRED_CLINICAL_METRICS,
+    classify_question_intent,
+)
 from kb.kb_data import SOURCES
 from kb.load_kb import KnowledgeGraphClient
 from rl_agent import RLSimulationAgent
@@ -194,6 +202,213 @@ class PredictionDLAgent:
         contributions.sort(key=lambda item: abs(item["marginal_effect"]), reverse=True)
         return contributions
 
+    def compute_minimal_counterfactual(
+        self,
+        patient_data: dict[str, Any],
+        current_prob: float,
+        threshold: float = 0.33,
+    ) -> dict[str, Any]:
+        """Tìm can thiệp phản thực tối thiểu trên các yếu tố có thể điều chỉnh (Glucose, BMI, BloodPressure)."""
+        target_threshold = round(float(threshold), 2)
+        if current_prob < threshold:
+            return {
+                "needed": False,
+                "target_threshold": target_threshold,
+                "current_probability_percent": round(current_prob * 100.0, 2),
+                "single_feature_options": [],
+                "combined_plan": None,
+                "message": f"Xác suất hiện tại đã nằm dưới ngưỡng nguy cơ ({target_threshold:.2f}).",
+                "summary_vi": (
+                    f"Xác suất hiện tại ({current_prob * 100:.2f}%) đã nằm dưới ngưỡng nguy cơ "
+                    f"({target_threshold:.2f}); khuyến nghị duy trì lối sống lành mạnh hiện tại."
+                ),
+            }
+
+        # Chỉ can thiệp các biến lâm sàng khả thi, bảo toàn tuyệt đối Age, Pregnancies, DPF
+        safe_floors = {
+            "Glucose": 85.0,
+            "BMI": 20.0,
+            "BloodPressure": 65.0,
+        }
+        base_row = {col: float(patient_data[col]) for col in FEATURE_COLUMNS}
+        immutable_snapshot = {
+            "Age": base_row["Age"],
+            "Pregnancies": base_row["Pregnancies"],
+            "DiabetesPedigreeFunction": base_row["DiabetesPedigreeFunction"],
+        }
+
+        batch_rows: list[dict[str, float]] = []
+        meta_tags: list[tuple[str, str, int]] = []
+
+        # 1. Quét đơn biến (20 bước tuyến tính từ giá trị hiện tại về safe_floor)
+        for feat in ("Glucose", "BMI", "BloodPressure"):
+            cur_val = base_row[feat]
+            floor_val = safe_floors[feat]
+            if cur_val <= floor_val:
+                continue
+            grid = np.linspace(cur_val, floor_val, 21)[1:]  # 20 bước giảm
+            for step_idx, cand_val in enumerate(grid, start=1):
+                row_copy = dict(base_row)
+                row_copy[feat] = float(cand_val)
+                batch_rows.append(row_copy)
+                meta_tags.append(("single", feat, step_idx))
+
+        # 2. Quét phối hợp tối thiểu (Glucose + BMI): 20 bước về mục tiêu lành mạnh (99, 24.0)
+        cur_glu = base_row["Glucose"]
+        cur_bmi = base_row["BMI"]
+        goal_glu = max(safe_floors["Glucose"], min(cur_glu, 99.0))
+        goal_bmi = max(safe_floors["BMI"], min(cur_bmi, 24.0))
+        glu_steps = np.linspace(cur_glu, goal_glu, 21)[1:]
+        bmi_steps = np.linspace(cur_bmi, goal_bmi, 21)[1:]
+        for step_idx, (g_val, b_val) in enumerate(zip(glu_steps, bmi_steps), start=1):
+            row_copy = dict(base_row)
+            row_copy["Glucose"] = float(g_val)
+            row_copy["BMI"] = float(b_val)
+            batch_rows.append(row_copy)
+            meta_tags.append(("combined", "Glucose+BMI", step_idx))
+
+        # Nếu mục tiêu (99, 24.0) vẫn chưa đủ thấp, mở rộng thêm 5 bước tới ngưỡng an toàn (85, 20.0)
+        if goal_glu > safe_floors["Glucose"] or goal_bmi > safe_floors["BMI"]:
+            ext_glu = np.linspace(goal_glu, safe_floors["Glucose"], 6)[1:]
+            ext_bmi = np.linspace(goal_bmi, safe_floors["BMI"], 6)[1:]
+            for step_idx, (g_val, b_val) in enumerate(zip(ext_glu, ext_bmi), start=21):
+                row_copy = dict(base_row)
+                row_copy["Glucose"] = float(g_val)
+                row_copy["BMI"] = float(b_val)
+                batch_rows.append(row_copy)
+                meta_tags.append(("combined_ext", "Glucose+BMI", step_idx))
+
+        if not batch_rows:
+            return {
+                "needed": True,
+                "target_threshold": target_threshold,
+                "current_probability_percent": round(current_prob * 100.0, 2),
+                "single_feature_options": [],
+                "combined_plan": None,
+                "message": "Các chỉ số có thể can thiệp đã ở ngưỡng an toàn sinh học tối thiểu.",
+                "summary_vi": (
+                    "Các chỉ số có thể can thiệp (Glucose, BMI, Huyết áp) đã ở ngưỡng an toàn tối thiểu; "
+                    "nguy cơ còn lại chủ yếu đến từ yếu tố không thể thay đổi (Tuổi/Di truyền), cần bác sĩ theo dõi định kỳ."
+                ),
+            }
+
+        batch_df = pd.DataFrame(batch_rows, columns=FEATURE_COLUMNS)
+        batch_probs = self.model.predict_proba(batch_df)[:, 1]
+
+        single_candidates: dict[str, list[tuple[int, float, float]]] = {}
+        combined_candidates: list[tuple[int, float, float, float]] = []
+
+        for row, tag, prob in zip(batch_rows, meta_tags, batch_probs):
+            kind, feat_name, step_idx = tag
+            prob_f = float(prob)
+            if kind == "single":
+                single_candidates.setdefault(feat_name, []).append(
+                    (step_idx, float(row[feat_name]), prob_f)
+                )
+            else:
+                combined_candidates.append(
+                    (step_idx, float(row["Glucose"]), float(row["BMI"]), prob_f)
+                )
+
+        single_feature_options: list[dict[str, Any]] = []
+        for feat in ("Glucose", "BMI", "BloodPressure"):
+            entries = single_candidates.get(feat, [])
+            if not entries:
+                continue
+            hit = next((e for e in entries if e[2] < threshold), None)
+            chosen = hit if hit is not None else min(entries, key=lambda e: e[2])
+            step_idx, cand_val, cand_prob = chosen
+            cur_val = base_row[feat]
+            delta = round(cand_val - cur_val, 2)
+            single_feature_options.append(
+                {
+                    "feature": feat,
+                    "unit": FEATURE_SPECS[feat].unit,
+                    "current_value": round(cur_val, 2),
+                    "target_value": round(cand_val, 2),
+                    "delta": delta,
+                    "projected_probability": round(cand_prob, 6),
+                    "projected_probability_percent": round(cand_prob * 100.0, 2),
+                    "achieves_target": bool(cand_prob < threshold),
+                    "immutable_features_preserved": True,
+                }
+            )
+
+        single_feature_options.sort(
+            key=lambda x: (not x["achieves_target"], x["projected_probability"])
+        )
+
+        combined_plan: dict[str, Any] | None = None
+        if combined_candidates:
+            # Ưu tiên bước đầu tiên đạt < threshold trong 20 bước về (99, 24.0), sau đó mới tới mở rộng
+            hit_comb = next((c for c in combined_candidates if c[3] < threshold), None)
+            chosen_comb = (
+                hit_comb
+                if hit_comb is not None
+                else min(combined_candidates, key=lambda c: c[3])
+            )
+            c_step, c_glu, c_bmi, c_prob = chosen_comb
+            combined_plan = {
+                "features": ["Glucose", "BMI"],
+                "step_index": c_step,
+                "current_values": {
+                    "Glucose": round(cur_glu, 2),
+                    "BMI": round(cur_bmi, 2),
+                },
+                "target_values": {
+                    "Glucose": round(c_glu, 2),
+                    "BMI": round(c_bmi, 2),
+                },
+                "deltas": {
+                    "Glucose": round(c_glu - cur_glu, 2),
+                    "BMI": round(c_bmi - cur_bmi, 2),
+                },
+                "projected_probability": round(c_prob, 6),
+                "projected_probability_percent": round(c_prob * 100.0, 2),
+                "achieves_target": bool(c_prob < threshold),
+                "unchanged_immutable": immutable_snapshot,
+            }
+
+        summary_parts: list[str] = []
+        best_single = next(
+            (opt for opt in single_feature_options if opt["achieves_target"]), None
+        )
+        if best_single:
+            summary_parts.append(
+                f"Can thiệp đơn biến tối thiểu: giảm {best_single['feature']} từ "
+                f"{best_single['current_value']:g} xuống {best_single['target_value']:g} "
+                f"{best_single['unit']} ({best_single['delta']:+g}) giúp kéo xác suất từ "
+                f"{current_prob * 100:.1f}% xuống {best_single['projected_probability_percent']:.1f}% "
+                f"(< {target_threshold * 100:.0f}%)."
+            )
+        if combined_plan:
+            if combined_plan["achieves_target"]:
+                summary_parts.append(
+                    f"Lộ trình phối hợp tối thiểu: đưa Glucose xuống {combined_plan['target_values']['Glucose']:g} mg/dL "
+                    f"({combined_plan['deltas']['Glucose']:+g}) và BMI xuống {combined_plan['target_values']['BMI']:g} kg/m² "
+                    f"({combined_plan['deltas']['BMI']:+g}) kéo xác suất về {combined_plan['projected_probability_percent']:.1f}%."
+                )
+            else:
+                summary_parts.append(
+                    f"Ngay cả khi giảm phối hợp Glucose xuống {combined_plan['target_values']['Glucose']:g} mg/dL "
+                    f"và BMI xuống {combined_plan['target_values']['BMI']:g} kg/m², xác suất giảm mạnh xuống "
+                    f"{combined_plan['projected_probability_percent']:.1f}% nhưng vẫn cần theo dõi sát do yếu tố tuổi/di truyền."
+                )
+
+        summary_vi = " ".join(summary_parts) or (
+            "Cần trao đổi bác sĩ để thiết lập mục tiêu kiểm soát Glucose và BMI phù hợp."
+        )
+
+        return {
+            "needed": True,
+            "target_threshold": target_threshold,
+            "current_probability_percent": round(current_prob * 100.0, 2),
+            "single_feature_options": single_feature_options,
+            "combined_plan": combined_plan,
+            "unchanged_immutable": immutable_snapshot,
+            "summary_vi": summary_vi,
+        }
+
     def run(self, patient_msg: AgentMessage) -> AgentMessage:
         cleaned_data = patient_msg.payload["cleaned_data"]
         patient_df = prepare_patient_dataframe(cleaned_data, allow_missing=False)
@@ -205,6 +420,9 @@ class PredictionDLAgent:
 
         contributions = self._compute_feature_contributions(
             patient_df, cleaned_data, prob_pos
+        )
+        counterfactual = self.compute_minimal_counterfactual(
+            cleaned_data, prob_pos, threshold=opt_threshold
         )
 
         payload = {
@@ -221,6 +439,7 @@ class PredictionDLAgent:
                 "optimal_binary_threshold": round(opt_threshold, 2),
             },
             "feature_contributions": contributions,
+            "counterfactual": counterfactual,
             "model_path": str(self.model_path),
         }
 
@@ -484,6 +703,14 @@ class RuleBasedAgent:
                 f"và Deep Learning ({dl_tier}, {dl_prob:.1%})."
             )
 
+        # Vùng bất định cận ngưỡng quyết định (0.33 ± 0.05 => [0.28, 0.38])
+        borderline_uncertainty = 0.28 <= dl_prob <= 0.38
+        if borderline_uncertainty:
+            conflict_reasons.append(
+                "Xác suất hiệu chuẩn nằm trong vùng bất định giáp ranh ngưỡng quyết định "
+                "(0.28–0.38); cần bác sĩ thẩm định bổ sung xét nghiệm HbA1c/OGTT."
+            )
+
         needs_human_review = len(conflict_reasons) > 0
         if needs_human_review and "INT_SPECIALIST_CONSULT" not in kb_ids:
             kb_ids.append("INT_SPECIALIST_CONSULT")
@@ -493,6 +720,7 @@ class RuleBasedAgent:
             "rule_risk_tier": rule_risk_tier,
             "triggered_rules": triggered_rules,
             "kb_ids": unique_kb_ids,
+            "borderline_uncertainty": borderline_uncertainty,
             "needs_human_review": needs_human_review,
             "conflict_reasons": conflict_reasons,
         }
@@ -697,6 +925,13 @@ class KGRAGAgent:
 
         tfidf_scores = self._score_nodes_tfidf(all_nodes, expanded_query)
         doc_passages = self._retrieve_doc_passages(expanded_query, top_n=3)
+        cohort_insights = (
+            self.kg_client.query_cohort_insights(
+                cleaned_data, force_fallback=force_fallback
+            )
+            if cleaned_data
+            else []
+        )
 
         merged: dict[str, dict[str, Any]] = {}
 
@@ -758,6 +993,7 @@ class KGRAGAgent:
             "relations": relations[:12],
             "graph_paths": graph_paths,
             "doc_passages": doc_passages,
+            "cohort_insights": cohort_insights,
             "sources_used": {sid: SOURCES[sid] for sid in sources_used},
             "seed_count": len(seed_nodes),
             "neighbor_count": len(neighbor_nodes),
@@ -814,7 +1050,9 @@ class ExplanationAgent:
         evidences = kg_result.get("evidences", [])
         graph_paths = kg_result.get("graph_paths", [])
         doc_passages = kg_result.get("doc_passages", [])
+        cohort_insights = kg_result.get("cohort_insights", [])
         contributions = dl_result.get("feature_contributions", [])
+        counterfactual = dl_result.get("counterfactual") or {}
 
         ev_by_label: dict[str, list[dict[str, Any]]] = {}
         for ev in evidences:
@@ -869,9 +1107,13 @@ class ExplanationAgent:
             kg_bullets.append(
                 f"- Tài liệu {doc['filename']} ({doc['title']}): {doc['snippet'][:220]}... [{doc['source_id']}]"
             )
+        for ch in cohort_insights[:2]:
+            kg_bullets.append(f"- Bằng chứng dịch tễ Cohort (768 bệnh án Pima): {ch['summary_vi']}")
 
-        # Mục 3: Định hướng chăm sóc không dùng thuốc
+        # Mục 3: Định hướng chăm sóc không dùng thuốc & Phản thực định lượng
         care_bullets: list[str] = []
+        if counterfactual.get("needed") and counterfactual.get("summary_vi"):
+            care_bullets.append(f"- Gợi ý phản thực tối thiểu (Counterfactual XAI): {counterfactual['summary_vi']}")
         for grp in ("Intervention", "Guideline"):
             for ev in ev_by_label.get(grp, [])[:3]:
                 care_bullets.append(f"- {fmt_ev_line(ev)}")
@@ -1217,6 +1459,7 @@ class CoordinatorAgent:
             "rule_analysis": {
                 "rule_risk_tier": rule_res["rule_risk_tier"],
                 "triggered_rule_ids": [r["rule_id"] for r in rule_res["triggered_rules"]],
+                "borderline_uncertainty": rule_res["borderline_uncertainty"],
                 "needs_human_review": rule_res["needs_human_review"],
                 "conflict_reasons": rule_res["conflict_reasons"],
             },
@@ -1225,6 +1468,7 @@ class CoordinatorAgent:
                 "evidence_ids": [e["id"] for e in kg_res["evidences"]],
                 "graph_paths_count": len(kg_res["graph_paths"]),
                 "doc_passages_ids": [p["doc_id"] for p in kg_res["doc_passages"]],
+                "cohort_ids": [c["id"] for c in kg_res.get("cohort_insights", [])],
                 "sources_used": list(kg_res["sources_used"].keys()),
             },
             "rl_simulation": {
@@ -1240,6 +1484,23 @@ class CoordinatorAgent:
         mon_msg = self.monitoring_agent.run(session_id, audit_record)
         messages.append(mon_msg)
 
+        # Ghi thêm bản ghi tóm tắt :AuditLog bền vững lên Neo4j AuraDB (an toàn, không cản luồng chính)
+        try:
+            self.kg_agent.kg_client.write_audit_log(
+                {
+                    "request_id": session_id,
+                    "timestamp_utc": timestamp_utc,
+                    "risk_tier": dl_res["risk_tier"],
+                    "calibrated_probability": dl_res["probability"],
+                    "needs_human_review": rule_res["needs_human_review"],
+                    "storage_mode": kg_res["storage_mode"],
+                    "total_duration_ms": total_ms,
+                },
+                force_fallback=force_fallback,
+            )
+        except Exception:
+            pass
+
         # Tạo thêm thông điệp tổng hợp của CoordinatorAgent
         coord_msg = AgentMessage(
             request_id=session_id,
@@ -1248,6 +1509,7 @@ class CoordinatorAgent:
             payload={
                 "dl_risk_tier": dl_res["risk_tier"],
                 "rule_risk_tier": rule_res["rule_risk_tier"],
+                "borderline_uncertainty": rule_res["borderline_uncertainty"],
                 "needs_human_review": rule_res["needs_human_review"],
                 "rl_action": rl_res["recommended_action"],
                 "total_duration_ms": total_ms,
@@ -1267,11 +1529,332 @@ class CoordinatorAgent:
             "patient_data": cleaned_data,
             "dl_prediction": dl_res,
             "rule_analysis": rule_res,
+            "borderline_uncertainty": rule_res["borderline_uncertainty"],
             "needs_human_review": rule_res["needs_human_review"],
             "conflict_reasons": rule_res["conflict_reasons"],
             "kg_evidence": kg_res,
             "explanation": exp_res,
             "rl_simulation": rl_res,
+            "trace": trace,
+            "raw_agent_messages": [m.to_dict() for m in messages],
+            "total_duration_ms": total_ms,
+        }
+
+    def ask_question(
+        self,
+        question: str,
+        force_fallback: bool = False,
+    ) -> dict[str, Any]:
+        """Luồng hỏi đáp lâm sàng tự do có Cổng từ chối suy đoán (AbstentionGuardrail)."""
+        overall_start = time.perf_counter()
+        session_id = str(uuid.uuid4())
+        timestamp_utc = datetime.now(timezone.utc).isoformat()
+        clean_q = (question or "").strip()
+        trace: list[dict[str, Any]] = []
+        messages: list[AgentMessage] = []
+
+        # Bước 1: Phân loại ý định
+        guard_t0 = time.perf_counter()
+        intent_info = classify_question_intent(clean_q)
+        intent = intent_info["intent"]
+        extracted = intent_info["extracted_metrics"]
+        guard_ms = round((time.perf_counter() - guard_t0) * 1000.0, 3)
+
+        # Nhánh 1: NAMED_PERSON_NO_METRICS -> AbstentionGuardrail chặn tuyệt đối PredictionDLAgent
+        if intent == INTENT_NAMED_PERSON_NO_METRICS:
+            guard_msg = AgentMessage(
+                request_id=session_id,
+                agent="AbstentionGuardrail",
+                status="INSUFFICIENT_INFO",
+                payload={
+                    "intent": intent,
+                    "blocked_agents": ["PredictionDLAgent"],
+                    "reason": intent_info["reason"],
+                    "required_metrics": REQUIRED_CLINICAL_METRICS,
+                },
+                evidence=[{"guardrail": "AbstentionGuardrail", "policy": "No-Hallucination Clinical Safety"}],
+                version=PROTOCOL_VERSION,
+            )
+            messages.append(guard_msg)
+            trace.append(
+                {
+                    "agent": "AbstentionGuardrail",
+                    "status": "INSUFFICIENT_INFO",
+                    "duration_ms": guard_ms,
+                    "detail": "Chặn PredictionDLAgent do thiếu chỉ số sinh hóa cho cá nhân cụ thể.",
+                }
+            )
+
+            # Chỉ gọi KGRAGAgent để liệt kê tiêu chuẩn xét nghiệm cần bổ sung kèm [S1]/[S2]
+            synth_patient = AgentMessage(
+                request_id=session_id,
+                agent="AbstentionGuardrail",
+                status="INSUFFICIENT_INFO",
+                payload={"cleaned_data": {}},
+                evidence=[],
+                version=PROTOCOL_VERSION,
+            )
+            synth_rule = AgentMessage(
+                request_id=session_id,
+                agent="AbstentionGuardrail",
+                status="INSUFFICIENT_INFO",
+                payload={
+                    "kb_ids": [
+                        "GL_MOH_VN_SCREENING",
+                        "GL_ADA_DIAGNOSIS",
+                        "INT_GLUCOSE_MONITORING",
+                        "INT_SPECIALIST_CONSULT",
+                    ],
+                    "triggered_rules": [],
+                },
+                evidence=[],
+                version=PROTOCOL_VERSION,
+            )
+            kg_msg, kg_ms = self._timed_call(
+                self.kg_agent.run,
+                synth_rule,
+                synth_patient,
+                question=f"{clean_q} tiêu chuẩn xét nghiệm sàng lọc glucose HbA1c BMI huyết áp",
+                top_k=6,
+                force_fallback=force_fallback,
+            )
+            messages.append(kg_msg)
+            kg_res = kg_msg.payload
+            trace.append(
+                {
+                    "agent": self.kg_agent.name,
+                    "status": kg_msg.status,
+                    "duration_ms": kg_ms,
+                    "detail": (
+                        f"Mode={kg_res['storage_mode']}, "
+                        f"Nodes={len(kg_res['evidences'])}, Docs={len(kg_res['doc_passages'])}"
+                    ),
+                }
+            )
+
+            metric_lines = "\n".join(
+                f"- **{m['label_vi']}** ({m['unit']}): {m['reference']}"
+                for m in REQUIRED_CLINICAL_METRICS
+            )
+            answer = (
+                "KHÔNG ĐỦ DỮ LIỆU ĐỂ ĐÁNH GIÁ (INSUFFICIENT_INFO): Hệ thống từ chối suy đoán "
+                "tình trạng đái tháo đường của một cá nhân khi không có chỉ số sinh hóa đi kèm "
+                "(đã chặn hoàn toàn mô hình Deep Learning để đảm bảo an toàn lâm sàng).\n\n"
+                "Để được sàng lọc nguy cơ có căn cứ theo Bộ Y tế Việt Nam [S1] và ADA [S2], "
+                "vui lòng cung cấp tối thiểu các chỉ số xét nghiệm sau:\n"
+                f"{metric_lines}\n\n"
+                "Lưu ý: Bạn có thể nhập đầy đủ 8 chỉ số vào biểu mẫu đánh giá phía trên hoặc hỏi kèm "
+                "chỉ số (ví dụ: 'Glucose 145, BMI 31, 48 tuổi có nguy cơ không?')."
+            )
+            safety_alerts = [
+                "AbstentionGuardrail kích hoạt: Từ chối suy đoán tình trạng bệnh của cá nhân khi thiếu dữ liệu sinh hóa [S1][S2].",
+                "Không gọi PredictionDLAgent để tránh ảo giác dự đoán (Anti-Hallucination Policy).",
+            ]
+            total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
+            return {
+                "session_id": session_id,
+                "timestamp_utc": timestamp_utc,
+                "status": "INSUFFICIENT_INFO",
+                "intent": intent,
+                "question": clean_q,
+                "answer": answer,
+                "required_metrics": REQUIRED_CLINICAL_METRICS,
+                "storage_mode": kg_res["storage_mode"],
+                "evidences": kg_res["evidences"],
+                "graph_paths": kg_res["graph_paths"],
+                "doc_passages": kg_res["doc_passages"],
+                "sources_used": kg_res["sources_used"],
+                "safety_alerts": safety_alerts,
+                "trace": trace,
+                "raw_agent_messages": [m.to_dict() for m in messages],
+                "total_duration_ms": total_ms,
+            }
+
+        # Nhánh 2: INLINE_METRICS_QUERY -> Điền trung vị chuẩn cho chỉ số còn thiếu, chạy MAS đầy đủ
+        if intent == INTENT_INLINE_METRICS_QUERY:
+            medians = self.dl_agent.meta.get("feature_medians", {})
+            completed_data: dict[str, Any] = {}
+            imputed_fields: list[str] = []
+            for col in FEATURE_COLUMNS:
+                if col in extracted:
+                    completed_data[col] = extracted[col]
+                else:
+                    med_val = medians.get(col, 0.0)
+                    completed_data[col] = (
+                        int(round(float(med_val)))
+                        if FEATURE_SPECS[col].is_integer
+                        else round(float(med_val), 3)
+                    )
+                    imputed_fields.append(f"{col}={completed_data[col]}")
+
+            assess_res = self.assess(
+                patient_data=completed_data,
+                adherence_level="AVERAGE",
+                question=clean_q,
+                force_fallback=force_fallback,
+            )
+            if not assess_res.get("is_valid"):
+                total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
+                return {
+                    "session_id": session_id,
+                    "timestamp_utc": timestamp_utc,
+                    "status": "validation_error",
+                    "intent": intent,
+                    "question": clean_q,
+                    "answer": "Các chỉ số trích xuất từ câu hỏi nằm ngoài miền sinh học hợp lệ: "
+                    + "; ".join(assess_res.get("errors", [])),
+                    "extracted_metrics": extracted,
+                    "imputed_features": imputed_fields,
+                    "evidences": [],
+                    "doc_passages": [],
+                    "safety_alerts": assess_res.get("errors", []),
+                    "trace": assess_res.get("trace", []),
+                    "raw_agent_messages": assess_res.get("raw_agent_messages", []),
+                    "total_duration_ms": total_ms,
+                }
+
+            safety_alerts = [
+                f"Chỉ số bóc tách trực tiếp từ câu hỏi: {', '.join(f'{k}={v}' for k, v in extracted.items())}.",
+            ]
+            if imputed_fields:
+                safety_alerts.append(
+                    f"Các chỉ số chưa nêu được điền bằng trung vị tập chuẩn Pima: {', '.join(imputed_fields)} (kết quả chỉ mang tính sàng lọc sơ bộ)."
+                )
+            if assess_res.get("needs_human_review"):
+                safety_alerts.extend(assess_res.get("conflict_reasons", []))
+
+            answer = (
+                f"Đã trích xuất {len(extracted)} chỉ số lâm sàng từ câu hỏi và chạy đánh giá đa tác tử.\n"
+                f"{assess_res['explanation']['headline']}\n"
+                + (
+                    f"\n{assess_res['explanation']['human_review_alert']}\n"
+                    if assess_res["explanation"].get("human_review_alert")
+                    else ""
+                )
+                + f"\n{assess_res['explanation']['disclaimer']}"
+            )
+            total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
+            return {
+                "session_id": assess_res["session_id"],
+                "timestamp_utc": timestamp_utc,
+                "status": "ok",
+                "intent": intent,
+                "question": clean_q,
+                "extracted_metrics": extracted,
+                "imputed_features": imputed_fields,
+                "answer": answer,
+                "storage_mode": assess_res["kg_evidence"]["storage_mode"],
+                "evidences": assess_res["kg_evidence"]["evidences"],
+                "graph_paths": assess_res["kg_evidence"]["graph_paths"],
+                "doc_passages": assess_res["kg_evidence"]["doc_passages"],
+                "sources_used": assess_res["kg_evidence"]["sources_used"],
+                "safety_alerts": safety_alerts,
+                "assessment": assess_res,
+                "trace": [
+                    {
+                        "agent": "AbstentionGuardrail",
+                        "status": "ok",
+                        "duration_ms": guard_ms,
+                        "detail": intent_info["reason"],
+                    },
+                    *assess_res["trace"],
+                ],
+                "raw_agent_messages": assess_res["raw_agent_messages"],
+                "total_duration_ms": total_ms,
+            }
+
+        # Nhánh 3: GENERAL_MEDICAL_QA -> Chỉ gọi KGRAGAgent (Graph + Docs + Bilingual Expansion)
+        guard_msg = AgentMessage(
+            request_id=session_id,
+            agent="AbstentionGuardrail",
+            status="ok",
+            payload={"intent": intent, "reason": intent_info["reason"]},
+            evidence=[],
+            version=PROTOCOL_VERSION,
+        )
+        messages.append(guard_msg)
+        trace.append(
+            {
+                "agent": "AbstentionGuardrail",
+                "status": "ok",
+                "duration_ms": guard_ms,
+                "detail": "Phân loại câu hỏi y khoa tổng quát -> định tuyến tới KGRAGAgent.",
+            }
+        )
+
+        synth_patient = AgentMessage(
+            request_id=session_id,
+            agent="AbstentionGuardrail",
+            status="ok",
+            payload={"cleaned_data": {}},
+            evidence=[],
+            version=PROTOCOL_VERSION,
+        )
+        synth_rule = AgentMessage(
+            request_id=session_id,
+            agent="AbstentionGuardrail",
+            status="ok",
+            payload={"kb_ids": [], "triggered_rules": []},
+            evidence=[],
+            version=PROTOCOL_VERSION,
+        )
+        kg_msg, kg_ms = self._timed_call(
+            self.kg_agent.run,
+            synth_rule,
+            synth_patient,
+            question=clean_q,
+            top_k=6,
+            force_fallback=force_fallback,
+        )
+        messages.append(kg_msg)
+        kg_res = kg_msg.payload
+        trace.append(
+            {
+                "agent": self.kg_agent.name,
+                "status": kg_msg.status,
+                "duration_ms": kg_ms,
+                "detail": (
+                    f"Mode={kg_res['storage_mode']}, "
+                    f"Nodes={len(kg_res['evidences'])}, Docs={len(kg_res['doc_passages'])}"
+                ),
+            }
+        )
+
+        ev_lines = [
+            f"- {e['name']} ({e['label']}): {e['description']} [{e['source_id']}]"
+            for e in kg_res["evidences"][:4]
+        ]
+        doc_lines = [
+            f"- Trích đoạn {d['filename']} ({d['title']}): {d['snippet'][:280]}... [{d['source_id']}]"
+            for d in kg_res["doc_passages"][:2]
+        ]
+        answer_parts = [
+            f"Giải đáp y khoa tham khảo cho câu hỏi: \"{clean_q}\"",
+            "",
+            "Tri thức liên quan từ Đồ thị Tri thức (Knowledge Graph):",
+            *(ev_lines or ["- Không tìm thấy thực thể trực tiếp; xem thêm tài liệu chuẩn bên dưới [S1][S2]."]),
+            "",
+            "Trích đoạn từ tài liệu hướng dẫn [S1]–[S3]:",
+            *(doc_lines or ["- Tham khảo Hướng dẫn Bộ Y tế Việt Nam [S1] và ADA Standards of Care [S2]."]),
+            "",
+            "Lưu ý an toàn: Nội dung trên chỉ mang tính cung cấp kiến thức chuẩn y khoa [S1]–[S3], không thay thế khám bệnh hay kê đơn của bác sĩ.",
+        ]
+        total_ms = round((time.perf_counter() - overall_start) * 1000.0, 3)
+        return {
+            "session_id": session_id,
+            "timestamp_utc": timestamp_utc,
+            "status": "ok",
+            "intent": intent,
+            "question": clean_q,
+            "answer": "\n".join(answer_parts),
+            "storage_mode": kg_res["storage_mode"],
+            "evidences": kg_res["evidences"],
+            "graph_paths": kg_res["graph_paths"],
+            "doc_passages": kg_res["doc_passages"],
+            "sources_used": kg_res["sources_used"],
+            "safety_alerts": [
+                "Chế độ hỏi đáp y khoa tổng quát (RAG-only): Không chạy mô hình dự đoán cá thể, bám nguồn [S1]–[S3]."
+            ],
             "trace": trace,
             "raw_agent_messages": [m.to_dict() for m in messages],
             "total_duration_ms": total_ms,

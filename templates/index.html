@@ -305,6 +305,59 @@
       font-size: 0.94rem;
     }
 
+    .alert-warning-banner {
+      background: var(--moderate-bg);
+      border: 2px solid var(--moderate);
+      color: var(--moderate);
+      border-radius: 12px;
+      padding: 12px 15px;
+      margin-bottom: 10px;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+
+    .cf-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--primary);
+      background: var(--surface-alt);
+      font-size: 0.87rem;
+    }
+    .cohort-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .cohort-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--primary);
+      background: var(--surface-alt);
+      font-size: 0.84rem;
+    }
+    .qa-quick-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .qa-input-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .qa-input-row input {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+
     .alert-error-box {
       background: var(--high-bg);
       border: 1px solid var(--high);
@@ -555,8 +608,8 @@
   <div class="container">
     <header>
       <div class="brand">
-        <h1>Diabetes MAS v3 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
-        <p>AgentMessage v2.0 • Calibrated MLP (Early Stopping + Tuned Threshold 0.33) • Hybrid RAG (Neo4j AuraDB Live / NetworkX Fallback + Bilingual Docs) • RL Mô phỏng</p>
+        <h1>Diabetes MAS v3.2 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
+        <p>AgentMessage v2.0 • Calibrated MLP + Counterfactual XAI + Uncertainty Band • 2-Layer KG (49 Entities + Cohort Pima) • AbstentionGuardrail • RL Mô phỏng</p>
       </div>
       <div class="header-actions no-print">
         <button type="button" class="btn" id="btnPrintReport" disabled onclick="window.print()">🖨️ Xuất Phiếu Sàng lọc (PDF)</button>
@@ -700,6 +753,16 @@
                 <tbody id="contribTableBody"></tbody>
               </table>
             </div>
+
+            <!-- Thẻ Khuyến nghị Phản thực Tối thiểu (Counterfactual XAI - v3.2) -->
+            <div id="counterfactualCard" class="cf-box hidden">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                <strong>🎯 Khuyến nghị Phản thực Tối thiểu (Minimal Counterfactual XAI)</strong>
+                <span id="cfTargetBadge" class="badge badge-source">Mục tiêu &lt; 0.33</span>
+              </div>
+              <div id="cfSummaryText" style="margin-bottom:8px;"></div>
+              <div id="cfOptionsGrid" class="scenario-grid"></div>
+            </div>
           </div>
 
           <!-- Khối 2: Luật lâm sàng & Banner cảnh báo needs_human_review -->
@@ -738,6 +801,12 @@
             <div style="margin-bottom:12px;">
               <strong style="font-size:0.88rem;">Đường đi suy luận trên đồ thị (Graph Reasoning Paths):</strong>
               <div id="kgPathsList" style="margin-top:6px;"></div>
+            </div>
+
+            <!-- Thẻ Bằng chứng Dịch tễ Cohort (2-Layer KG - v3.2) -->
+            <div id="cohortInsightsCard" style="margin-bottom:12px;">
+              <strong style="font-size:0.88rem;">📊 Bằng chứng Dịch tễ Cohort (2-Layer KG • 768 bệnh án Pima thực tế):</strong>
+              <div id="kgCohortList" class="cohort-grid"></div>
             </div>
 
             <div style="margin-bottom:12px;">
@@ -805,6 +874,38 @@
               </thead>
               <tbody id="traceTableBody"></tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- Khối Hỏi đáp Lâm sàng & Demo AbstentionGuardrail (POST /api/ask - v3.2) -->
+        <div id="askGuardrailCard" class="card no-print">
+          <div class="card-title">
+            <span>🛡️ Hỏi đáp Lâm sàng &amp; Demo AbstentionGuardrail (POST /api/ask)</span>
+            <span id="askIntentBadge" class="badge badge-source">Anti-Hallucination Guardrail</span>
+          </div>
+          <div class="qa-quick-row">
+            <button type="button" class="btn" id="btnQuickAbstain" onclick="runQuickAsk('Thầy Quế có mắc bệnh tiểu đường hay không?')">
+              🛡️ Test Thiếu dữ liệu ('Thầy Quế có mắc tiểu đường không?')
+            </button>
+            <button type="button" class="btn" id="btnQuickAdaQa" onclick="runQuickAsk('Ngưỡng tiền đái tháo đường theo ADA và biến chứng thận ở bệnh nhân tiểu đường là gì?')">
+              📚 Hỏi tiêu chuẩn ADA ('Ngưỡng tiền đái tháo đường và biến chứng thận?')
+            </button>
+          </div>
+          <div class="qa-input-row">
+            <input
+              type="text"
+              id="askQuestionInput"
+              placeholder="Nhập câu hỏi lâm sàng tự do hoặc thử hỏi cá nhân không có chỉ số..."
+            />
+            <button type="button" class="btn" id="btnAskQuestion" style="background:var(--primary); color:#fff; border-color:var(--primary);">
+              Gửi câu hỏi
+            </button>
+          </div>
+          <div id="askResultBox" class="hidden">
+            <div id="askGuardrailBanner" class="alert-warning-banner hidden"></div>
+            <div id="askAnswerText" class="explanation-box" style="margin-bottom:8px;"></div>
+            <div id="askMetaCitations" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;"></div>
+            <div id="askTraceLine" style="font-size:0.8rem; color:var(--muted);"></div>
           </div>
         </div>
 
@@ -1078,7 +1179,8 @@
       try {
         const resp = await fetch("/api/audit?limit=10");
         const data = await resp.json();
-        badge.textContent = `${data.count}/${data.total_logged} bản ghi gần nhất`;
+        const srcLabel = data.audit_source === "neo4j_persistent" ? "Neo4j Persistent" : "local_jsonl";
+        badge.textContent = `${data.count}/${data.total_logged} bản ghi (${srcLabel})`;
         pre.textContent = JSON.stringify(data, null, 2);
         const rows = data.records || [];
         tbody.innerHTML = rows.length
@@ -1543,6 +1645,50 @@
         `;
       }).join("");
 
+      // 1B. Minimal Counterfactual XAI (v3.2)
+      const cf = dl.counterfactual || null;
+      const cfCard = document.getElementById("counterfactualCard");
+      if (cf) {
+        cfCard.classList.remove("hidden");
+        document.getElementById("cfTargetBadge").textContent = `Ngưỡng mục tiêu < ${Number(cf.target_threshold || optThreshold).toFixed(2)}`;
+        document.getElementById("cfSummaryText").textContent = cf.summary_vi || cf.message || "";
+        const cfGrid = document.getElementById("cfOptionsGrid");
+        if (!cf.needed) {
+          cfGrid.innerHTML = `<div class="scenario-card"><strong class="sc-title">Trạng thái an toàn</strong><div>${escapeHtml(cf.message || "Xác suất đã dưới ngưỡng nguy cơ.")}</div></div>`;
+        } else {
+          const cards = [];
+          (cf.single_feature_options || []).slice(0, 2).forEach(opt => {
+            cards.push(`
+              <div class="scenario-card">
+                <strong class="sc-title">Đơn biến: ${escapeHtml(opt.feature)}</strong>
+                <div>${escapeHtml(opt.current_value)} → <strong>${escapeHtml(opt.target_value)} ${escapeHtml(opt.unit)}</strong> (${opt.delta > 0 ? '+' : ''}${escapeHtml(opt.delta)})</div>
+                <div style="margin-top:4px; color:${opt.achieves_target ? 'var(--low)' : 'var(--moderate)'};">
+                  Xác suất dự phóng: <strong>${Number(opt.projected_probability_percent).toFixed(2)}%</strong>
+                  ${opt.achieves_target ? '✓ Đạt mục tiêu' : '(Chưa dưới ngưỡng)'}
+                </div>
+              </div>
+            `);
+          });
+          if (cf.combined_plan) {
+            const cp = cf.combined_plan;
+            cards.push(`
+              <div class="scenario-card" style="border-color:var(--primary);">
+                <strong class="sc-title">Phối hợp tối thiểu (Glucose + BMI)</strong>
+                <div>Glucose: ${cp.current_values.Glucose} → <strong>${cp.target_values.Glucose} mg/dL</strong> (${cp.deltas.Glucose})</div>
+                <div>BMI: ${cp.current_values.BMI} → <strong>${cp.target_values.BMI} kg/m²</strong> (${cp.deltas.BMI})</div>
+                <div style="margin-top:4px; color:${cp.achieves_target ? 'var(--low)' : 'var(--moderate)'};">
+                  Xác suất dự phóng: <strong>${Number(cp.projected_probability_percent).toFixed(2)}%</strong>
+                  ${cp.achieves_target ? '✓ Đạt mục tiêu' : '(Giảm tối đa trong ngưỡng an toàn)'}
+                </div>
+              </div>
+            `);
+          }
+          cfGrid.innerHTML = cards.join("");
+        }
+      } else {
+        cfCard.classList.add("hidden");
+      }
+
       // 2. Rules & Human Review Banner
       const rule = data.rule_analysis;
       const ruleBadge = document.getElementById("ruleTierBadge");
@@ -1593,6 +1739,19 @@
             return `<div class="path-chip"><span>${escapeHtml(gp.path_str)}</span><span>${tags}</span></div>`;
           }).join("")
         : "<div style='font-size:0.84rem; color:var(--muted);'>Không có đường đi mở rộng.</div>";
+
+      const cohorts = kg.cohort_insights || [];
+      document.getElementById("kgCohortList").innerHTML = cohorts.length
+        ? cohorts.map(ch => `
+            <div class="cohort-item">
+              <div style="display:flex; justify-content:space-between; gap:6px; margin-bottom:4px;">
+                <strong>${escapeHtml(ch.name)}</strong>
+                <span class="badge ${ch.prevalence_pct >= 50 ? 'badge-high' : (ch.prevalence_pct >= 30 ? 'badge-moderate' : 'badge-low')}">${Number(ch.prevalence_pct).toFixed(1)}% (${ch.positive_count}/${ch.sample_count})</span>
+              </div>
+              <div style="color:var(--muted); font-size:0.8rem;">${escapeHtml(ch.summary_vi)}</div>
+            </div>
+          `).join("")
+        : "<div style='font-size:0.84rem; color:var(--muted);'>Không có nhóm Cohort tương ứng.</div>";
 
       document.getElementById("kgEvidences").innerHTML = (kg.evidences || []).map(ev => `
         <div class="kg-item">
@@ -1692,6 +1851,84 @@
         </tr>
       `).join("");
     }
+
+    async function submitAskQuestion(questionText) {
+      const q = (questionText ?? document.getElementById("askQuestionInput").value ?? "").trim();
+      if (!q) return;
+      document.getElementById("askQuestionInput").value = q;
+      const btn = document.getElementById("btnAskQuestion");
+      const box = document.getElementById("askResultBox");
+      const banner = document.getElementById("askGuardrailBanner");
+      const badge = document.getElementById("askIntentBadge");
+      const ansEl = document.getElementById("askAnswerText");
+      const citEl = document.getElementById("askMetaCitations");
+      const traceEl = document.getElementById("askTraceLine");
+
+      btn.disabled = true;
+      btn.textContent = "Đang xử lý...";
+      try {
+        const resp = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: q,
+            force_fallback: chkForceFallback.checked
+          })
+        });
+        const data = await resp.json();
+        box.classList.remove("hidden");
+
+        badge.textContent = `${data.intent || "QA"} • ${data.status || "ok"}`;
+        badge.className = data.status === "INSUFFICIENT_INFO"
+          ? "badge badge-moderate"
+          : (data.status === "ok" ? "badge badge-low" : "badge badge-high");
+
+        if (data.status === "INSUFFICIENT_INFO") {
+          banner.classList.remove("hidden");
+          banner.textContent = "⚠️ INSUFFICIENT_INFO — AbstentionGuardrail đã kích hoạt: Chặn tuyệt đối mô hình Deep Learning do thiếu chỉ số sinh hóa cho cá nhân cụ thể.";
+        } else {
+          banner.classList.add("hidden");
+          banner.textContent = "";
+        }
+
+        ansEl.textContent = data.answer || JSON.stringify(data.errors || data, null, 2);
+
+        const sources = Object.entries(data.sources_used || {});
+        citEl.innerHTML = [
+          `<span class="badge badge-source">KG: ${escapeHtml(data.storage_mode || "N/A")}</span>`,
+          ...sources.map(([sid, s]) => `<span class="badge badge-source">[${escapeHtml(sid)}] ${escapeHtml(s.name)}</span>`)
+        ].join("");
+
+        const traceSummary = (data.trace || [])
+          .map(t => `${t.agent} (${t.status}, ${Number(t.duration_ms).toFixed(2)} ms)`)
+          .join(" → ");
+        traceEl.textContent = `Trace: ${traceSummary} | Tổng: ${data.total_duration_ms ?? 0} ms`;
+
+        if (data.raw_agent_messages) {
+          latestRawMessages = data.raw_agent_messages;
+          document.getElementById("btnToggleRawMsg").disabled = false;
+        }
+      } catch (err) {
+        box.classList.remove("hidden");
+        banner.classList.remove("hidden");
+        banner.textContent = "Lỗi gọi /api/ask: " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Gửi câu hỏi";
+      }
+    }
+
+    function runQuickAsk(q) {
+      submitAskQuestion(q);
+    }
+
+    document.getElementById("btnAskQuestion").addEventListener("click", () => submitAskQuestion());
+    document.getElementById("askQuestionInput").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        submitAskQuestion();
+      }
+    });
   </script>
 </body>
 </html>

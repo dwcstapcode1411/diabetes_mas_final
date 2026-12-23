@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,7 @@ def create_app(
     )
     app.config["COORDINATOR"] = mas_coordinator
     app.config["AUDIT_LOG_PATH"] = resolved_audit_path
+    app_start_monotonic = time.monotonic()
 
     def _collect_dashboard_metrics() -> dict[str, Any]:
         return {
@@ -142,6 +144,55 @@ def create_app(
         status_code = 200 if result.get("is_valid") else 400
         return jsonify(result), status_code
 
+    @app.post("/api/ask")
+    def api_ask() -> tuple[Any, int]:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return (
+                jsonify(
+                    {
+                        "status": "validation_error",
+                        "errors": ["Payload JSON không hợp lệ hoặc bị trống."],
+                    }
+                ),
+                400,
+            )
+
+        question = str(payload.get("question", "") or "").strip()
+        if not question:
+            return (
+                jsonify(
+                    {
+                        "status": "validation_error",
+                        "errors": ["Vui lòng nhập câu hỏi lâm sàng không để trống."],
+                    }
+                ),
+                400,
+            )
+
+        raw_force = payload.get("force_fallback", False)
+        if isinstance(raw_force, str):
+            force_fallback = raw_force.strip().lower() in ("true", "1", "yes", "on")
+        else:
+            force_fallback = bool(raw_force)
+
+        try:
+            result = mas_coordinator.ask_question(
+                question=question,
+                force_fallback=force_fallback,
+            )
+        except Exception as exc:
+            return (
+                jsonify(
+                    {
+                        "status": "internal_error",
+                        "errors": [f"Lỗi hệ thống nội bộ: {exc}"],
+                    }
+                ),
+                500,
+            )
+        return jsonify(result), 200
+
     @app.get("/api/audit")
     def api_audit() -> tuple[Any, int]:
         raw_limit = request.args.get("limit", default="20")
@@ -151,31 +202,63 @@ def create_app(
             limit = 20
 
         log_path: Path = app.config["AUDIT_LOG_PATH"]
-        if not log_path.exists():
-            return jsonify({"count": 0, "total_logged": 0, "records": []}), 200
-
-        tail_lines: deque[str] = deque(maxlen=limit)
-        total_logged = 0
-        with log_path.open("r", encoding="utf-8") as f:
-            for raw_line in f:
-                stripped = raw_line.strip()
-                if stripped:
-                    total_logged += 1
-                    tail_lines.append(stripped)
-
         records: list[dict[str, Any]] = []
-        for line in reversed(tail_lines):
-            try:
-                records.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
+        total_logged = 0
+
+        if log_path.exists():
+            tail_lines: deque[str] = deque(maxlen=limit)
+            with log_path.open("r", encoding="utf-8") as f:
+                for raw_line in f:
+                    stripped = raw_line.strip()
+                    if stripped:
+                        total_logged += 1
+                        tail_lines.append(stripped)
+
+            for line in reversed(tail_lines):
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+
+        audit_source = "local_jsonl"
+        if not records:
+            neo4j_records = mas_coordinator.kg_agent.kg_client.read_audit_logs(
+                limit=limit
+            )
+            if neo4j_records:
+                records = neo4j_records
+                total_logged = len(neo4j_records)
+                audit_source = "neo4j_persistent"
 
         return (
             jsonify(
                 {
                     "count": len(records),
                     "total_logged": total_logged,
+                    "audit_source": audit_source,
                     "records": records,
+                }
+            ),
+            200,
+        )
+
+    @app.get("/health")
+    def health() -> tuple[Any, int]:
+        model_ready = bool(
+            mas_coordinator.dl_agent._model is not None
+            or mas_coordinator.dl_agent.model_path.exists()
+        )
+        kg_health = mas_coordinator.kg_agent.kg_client.check_health()
+        return (
+            jsonify(
+                {
+                    "status": "ok",
+                    "model_ready": model_ready,
+                    "neo4j_status": kg_health["neo4j_status"],
+                    "kb_entities_count": kg_health["kb_entities_count"],
+                    "uptime_seconds": round(
+                        time.monotonic() - app_start_monotonic, 2
+                    ),
                 }
             ),
             200,

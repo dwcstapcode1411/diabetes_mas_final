@@ -16,6 +16,11 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import config
+from features import (
+    extract_features_and_target,
+    load_raw_dataset,
+    sanitize_biological_outliers,
+)
 from kb.kb_data import (
     NODES,
     RELATIONS,
@@ -25,6 +30,196 @@ from kb.kb_data import (
     validate_kb_integrity,
 )
 
+_COHORT_CACHE: dict[str, list[dict[str, Any]]] = {}
+
+
+def build_cohort_stats(csv_path: str | Path | None = None) -> list[dict[str, Any]]:
+    """Tính thống kê dịch tễ Cohort từ 768 bệnh án thật data/diabetes_dataset.csv."""
+    resolved = str(config.resolve_path(csv_path or config.DATA_PATH))
+    if resolved in _COHORT_CACHE:
+        return [dict(item) for item in _COHORT_CACHE[resolved]]
+
+    raw_df = load_raw_dataset(resolved)
+    X_raw, y = extract_features_and_target(raw_df)
+    X_clean, _ = sanitize_biological_outliers(X_raw)
+    total_dataset = int(len(X_clean))
+
+    g = X_clean["Glucose"]
+    b = X_clean["BMI"]
+    a = X_clean["Age"]
+    bp = X_clean["BloodPressure"]
+
+    strata_defs: list[tuple[str, str, str, str, Any, list[str]]] = [
+        (
+            "COHORT_COMBO_GLU126_BMI30",
+            "Tổ hợp Glucose >= 126 mg/dL & BMI >= 30 kg/m²",
+            "HighRiskCombo",
+            "Glucose >= 126 và BMI >= 30",
+            (g >= 126) & (b >= 30),
+            ["COND_T2D", "COND_OBESITY"],
+        ),
+        (
+            "COHORT_COMBO_GLU126_AGE45",
+            "Tổ hợp Glucose >= 126 mg/dL & Tuổi >= 45",
+            "HighRiskCombo",
+            "Glucose >= 126 và Age >= 45",
+            (g >= 126) & (a >= 45),
+            ["COND_T2D", "RF_AGE_45_PLUS"],
+        ),
+        (
+            "COHORT_COMBO_BMI30_BP90",
+            "Tổ hợp BMI >= 30 kg/m² & Huyết áp tâm trương >= 90 mmHg",
+            "HighRiskCombo",
+            "BMI >= 30 và BloodPressure >= 90",
+            (b >= 30) & (bp >= 90),
+            ["COND_METABOLIC_SYNDROME", "COND_HYPERTENSION"],
+        ),
+        (
+            "COHORT_GLU_LT100",
+            "Phân tầng Glucose < 100 mg/dL (Bình thường)",
+            "GlucoseStratum",
+            "Glucose < 100",
+            g < 100,
+            ["BIO_GLUCOSE_NORMAL"],
+        ),
+        (
+            "COHORT_GLU_100_125",
+            "Phân tầng Glucose 100–125 mg/dL (Tiền đái tháo đường)",
+            "GlucoseStratum",
+            "100 <= Glucose < 126",
+            (g >= 100) & (g < 126),
+            ["BIO_GLUCOSE_IFG", "COND_PREDIABETES"],
+        ),
+        (
+            "COHORT_GLU_GE126",
+            "Phân tầng Glucose >= 126 mg/dL (Ngưỡng đái tháo đường)",
+            "GlucoseStratum",
+            "Glucose >= 126",
+            g >= 126,
+            ["BIO_GLUCOSE_DIABETIC", "COND_T2D"],
+        ),
+        (
+            "COHORT_BMI_LT25",
+            "Phân tầng BMI < 25 kg/m² (Cân nặng bình thường)",
+            "BMIStratum",
+            "BMI < 25",
+            b < 25,
+            ["INT_WEIGHT_MANAGEMENT"],
+        ),
+        (
+            "COHORT_BMI_25_29",
+            "Phân tầng BMI 25.0–29.9 kg/m² (Thừa cân)",
+            "BMIStratum",
+            "25 <= BMI < 30",
+            (b >= 25) & (b < 30),
+            ["RF_OVERWEIGHT", "BIO_BMI_HIGH"],
+        ),
+        (
+            "COHORT_BMI_GE30",
+            "Phân tầng BMI >= 30 kg/m² (Béo phì)",
+            "BMIStratum",
+            "BMI >= 30",
+            b >= 30,
+            ["RF_OBESE_BMI", "COND_OBESITY"],
+        ),
+        (
+            "COHORT_AGE_LT30",
+            "Phân tầng Tuổi < 30",
+            "AgeStratum",
+            "Age < 30",
+            a < 30,
+            ["GL_ADA_DIAGNOSIS"],
+        ),
+        (
+            "COHORT_AGE_30_44",
+            "Phân tầng Tuổi 30–44",
+            "AgeStratum",
+            "30 <= Age <= 44",
+            (a >= 30) & (a <= 44),
+            ["GL_MOH_VN_SCREENING"],
+        ),
+        (
+            "COHORT_AGE_GE45",
+            "Phân tầng Tuổi >= 45",
+            "AgeStratum",
+            "Age >= 45",
+            a >= 45,
+            ["RF_AGE_45_PLUS", "GL_ADA_DIAGNOSIS"],
+        ),
+    ]
+
+    cohorts: list[dict[str, Any]] = []
+    for cid, name, category, rule_desc, mask, targets in strata_defs:
+        sample_count = int(mask.sum())
+        positive_count = int(y.loc[mask].sum()) if sample_count > 0 else 0
+        prevalence_pct = round((positive_count / sample_count) * 100.0, 1) if sample_count > 0 else 0.0
+        summary_vi = (
+            f"Trong tập {total_dataset} bệnh án Pima, nhóm {name} "
+            f"có tỷ lệ mắc đái tháo đường thực tế là {prevalence_pct:.1f}% "
+            f"({positive_count}/{sample_count} ca)."
+        )
+        cohorts.append(
+            {
+                "id": cid,
+                "name": name,
+                "category": category,
+                "rule_desc": rule_desc,
+                "dataset_total": total_dataset,
+                "sample_count": sample_count,
+                "positive_count": positive_count,
+                "prevalence_pct": prevalence_pct,
+                "target_kb_ids": targets,
+                "summary_vi": summary_vi,
+                "source_id": "S2",
+            }
+        )
+
+    _COHORT_CACHE[resolved] = cohorts
+    return [dict(item) for item in cohorts]
+
+
+def match_patient_cohort_ids(patient_data: dict[str, Any]) -> list[str]:
+    """Xác định các phân nhóm dịch tễ :CohortGroup khớp với hồ sơ bệnh nhân."""
+    matched: list[str] = []
+    glu = float(patient_data["Glucose"]) if patient_data.get("Glucose") is not None else None
+    bmi = float(patient_data["BMI"]) if patient_data.get("BMI") is not None else None
+    age = float(patient_data["Age"]) if patient_data.get("Age") is not None else None
+    bp = float(patient_data["BloodPressure"]) if patient_data.get("BloodPressure") is not None else None
+
+    # Ưu tiên tổ hợp nguy cơ cao trước
+    if glu is not None and bmi is not None and glu >= 126 and bmi >= 30:
+        matched.append("COHORT_COMBO_GLU126_BMI30")
+    if glu is not None and age is not None and glu >= 126 and age >= 45:
+        matched.append("COHORT_COMBO_GLU126_AGE45")
+    if bmi is not None and bp is not None and bmi >= 30 and bp >= 90:
+        matched.append("COHORT_COMBO_BMI30_BP90")
+
+    if glu is not None:
+        if glu >= 126:
+            matched.append("COHORT_GLU_GE126")
+        elif glu >= 100:
+            matched.append("COHORT_GLU_100_125")
+        else:
+            matched.append("COHORT_GLU_LT100")
+
+    if bmi is not None:
+        if bmi >= 30:
+            matched.append("COHORT_BMI_GE30")
+        elif bmi >= 25:
+            matched.append("COHORT_BMI_25_29")
+        else:
+            matched.append("COHORT_BMI_LT25")
+
+    if age is not None:
+        if age >= 45:
+            matched.append("COHORT_AGE_GE45")
+        elif age >= 30:
+            matched.append("COHORT_AGE_30_44")
+        else:
+            matched.append("COHORT_AGE_LT30")
+
+    return matched
+
 
 class LocalGraphStore:
     """Bộ nhớ đồ thị cục bộ dùng networkx.DiGraph dự phòng khi Neo4j ngắt kết nối."""
@@ -32,6 +227,7 @@ class LocalGraphStore:
     def __init__(self) -> None:
         validate_kb_integrity()
         self.graph: nx.DiGraph = nx.DiGraph()
+        self.cohort_groups: dict[str, dict[str, Any]] = {}
         self._load_in_memory()
 
     def _load_in_memory(self) -> None:
@@ -52,6 +248,15 @@ class LocalGraphStore:
                 type=rel["type"],
                 description=rel["description"],
             )
+        for cohort in build_cohort_stats():
+            self.cohort_groups[cohort["id"]] = cohort
+
+    def get_cohorts_by_ids(self, cohort_ids: list[str]) -> list[dict[str, Any]]:
+        return [
+            dict(self.cohort_groups[cid])
+            for cid in cohort_ids
+            if cid in self.cohort_groups
+        ]
 
     def stats(self) -> dict[str, int]:
         return {
@@ -208,6 +413,7 @@ class KnowledgeGraphClient:
         self._local_store: LocalGraphStore | None = None
         self._driver: Any = None
         self._cached_all_nodes: list[dict[str, Any]] | None = None
+        self._cached_cohorts: dict[str, dict[str, Any]] | None = None
         self._neo4j_unavailable_until: float = 0.0
         self._last_fallback_reason: str | None = None
 
@@ -410,6 +616,176 @@ class KnowledgeGraphClient:
                 "all_nodes": self.local_store.get_all_nodes(),
             }
 
+    def query_cohort_insights(
+        self, patient_data: dict[str, Any], force_fallback: bool = False
+    ) -> list[dict[str, Any]]:
+        """Truy xuất lớp bằng chứng dịch tễ :CohortGroup khớp với hồ sơ bệnh nhân."""
+        cohort_ids = match_patient_cohort_ids(patient_data)
+        if not cohort_ids:
+            return []
+
+        uri_disabled = not str(self.uri or "").strip() or str(self.uri).strip().lower() in {
+            "none",
+            "disabled",
+            "local",
+        }
+        if force_fallback or uri_disabled or time.monotonic() < self._neo4j_unavailable_until:
+            return self.local_store.get_cohorts_by_ids(cohort_ids)
+
+        try:
+            if self._cached_cohorts is None:
+                driver = self._get_driver()
+                session_kwargs = {"database": self.database} if self.database else {}
+                with driver.session(**session_kwargs) as session:
+                    recs = list(
+                        session.run(
+                            "MATCH (c:CohortGroup) "
+                            "OPTIONAL MATCH (c)-[:SUPPORTS_EVIDENCE]->(e:KBEntity) "
+                            "RETURN c {.id, .name, .category, .rule_desc, .dataset_total, "
+                            ".sample_count, .positive_count, .prevalence_pct, .summary_vi, .source_id} AS cohort, "
+                            "collect(e.id) AS target_kb_ids"
+                        )
+                    )
+                if recs:
+                    cached: dict[str, dict[str, Any]] = {}
+                    for r in recs:
+                        c_obj = dict(r["cohort"])
+                        c_obj["target_kb_ids"] = [tid for tid in r["target_kb_ids"] if tid]
+                        cached[c_obj["id"]] = c_obj
+                    self._cached_cohorts = cached
+
+            if self._cached_cohorts:
+                matched = [
+                    dict(self._cached_cohorts[cid])
+                    for cid in cohort_ids
+                    if cid in self._cached_cohorts
+                ]
+                if matched:
+                    return matched
+        except Exception:
+            pass
+
+        return self.local_store.get_cohorts_by_ids(cohort_ids)
+
+    def write_audit_log(
+        self, audit_summary: dict[str, Any], force_fallback: bool = False
+    ) -> bool:
+        """Ghi nút tóm tắt (:AuditLog) bền vững lên Neo4j AuraDB (an toàn try/except)."""
+        uri_disabled = not str(self.uri or "").strip() or str(self.uri).strip().lower() in {
+            "none",
+            "disabled",
+            "local",
+        }
+        if force_fallback or uri_disabled or time.monotonic() < self._neo4j_unavailable_until:
+            return False
+        try:
+            driver = self._get_driver()
+            session_kwargs = {"database": self.database} if self.database else {}
+            with driver.session(**session_kwargs) as session:
+                session.run(
+                    "MERGE (a:AuditLog {request_id: $request_id}) "
+                    "SET a.timestamp_utc = $timestamp_utc, "
+                    "a.status = $status, "
+                    "a.risk_tier = $risk_tier, "
+                    "a.rule_risk_tier = $rule_risk_tier, "
+                    "a.calibrated_probability = $calibrated_probability, "
+                    "a.needs_human_review = $needs_human_review, "
+                    "a.storage_mode = $storage_mode, "
+                    "a.total_duration_ms = $total_duration_ms",
+                    request_id=str(audit_summary.get("request_id", "")),
+                    timestamp_utc=str(audit_summary.get("timestamp_utc", "")),
+                    status=str(audit_summary.get("status", "ok")),
+                    risk_tier=str(audit_summary.get("risk_tier", "N/A")),
+                    rule_risk_tier=str(audit_summary.get("rule_risk_tier", "N/A")),
+                    calibrated_probability=float(audit_summary.get("calibrated_probability", 0.0)),
+                    needs_human_review=bool(audit_summary.get("needs_human_review", False)),
+                    storage_mode=str(audit_summary.get("storage_mode", "neo4j")),
+                    total_duration_ms=float(audit_summary.get("total_duration_ms", 0.0)),
+                )
+            return True
+        except Exception:
+            return False
+
+    def read_audit_logs(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Đọc các bản ghi :AuditLog mới nhất từ Neo4j AuraDB khi tệp cục bộ rỗng."""
+        uri_disabled = not str(self.uri or "").strip() or str(self.uri).strip().lower() in {
+            "none",
+            "disabled",
+            "local",
+        }
+        if uri_disabled or time.monotonic() < self._neo4j_unavailable_until:
+            return []
+        try:
+            driver = self._get_driver()
+            session_kwargs = {"database": self.database} if self.database else {}
+            with driver.session(**session_kwargs) as session:
+                rows = list(
+                    session.run(
+                        "MATCH (a:AuditLog) "
+                        "RETURN a {.request_id, .timestamp_utc, .status, .risk_tier, "
+                        ".rule_risk_tier, .calibrated_probability, .needs_human_review, "
+                        ".storage_mode, .total_duration_ms} AS rec "
+                        "ORDER BY a.timestamp_utc DESC LIMIT $limit",
+                        limit=int(limit),
+                    )
+                )
+            results: list[dict[str, Any]] = []
+            for row in rows:
+                r = dict(row["rec"])
+                prob = float(r.get("calibrated_probability") or 0.0)
+                results.append(
+                    {
+                        "session_id": r.get("request_id", ""),
+                        "timestamp_utc": r.get("timestamp_utc", ""),
+                        "status": r.get("status", "ok"),
+                        "dl_prediction": {
+                            "probability": prob,
+                            "probability_percent": round(prob * 100.0, 2),
+                            "risk_tier": r.get("risk_tier", "N/A"),
+                        },
+                        "rule_analysis": {
+                            "rule_risk_tier": r.get("rule_risk_tier", "N/A"),
+                            "needs_human_review": bool(r.get("needs_human_review", False)),
+                        },
+                        "kg_evidence": {
+                            "storage_mode": r.get("storage_mode", "neo4j"),
+                        },
+                        "total_duration_ms": float(r.get("total_duration_ms") or 0.0),
+                    }
+                )
+            return results
+        except Exception:
+            return []
+
+    def check_health(self) -> dict[str, Any]:
+        """Kiểm tra nhanh trạng thái kết nối Neo4j và số lượng thực thể :KBEntity cho /health."""
+        uri_disabled = not str(self.uri or "").strip() or str(self.uri).strip().lower() in {
+            "none",
+            "disabled",
+            "local",
+        }
+        if uri_disabled or time.monotonic() < self._neo4j_unavailable_until:
+            return {
+                "neo4j_status": "fallback",
+                "kb_entities_count": self.local_store.stats()["nodes"],
+            }
+        try:
+            driver = self._get_driver()
+            session_kwargs = {"database": self.database} if self.database else {}
+            with driver.session(**session_kwargs) as session:
+                rec = session.run("MATCH (n:KBEntity) RETURN count(n) AS c").single()
+            return {
+                "neo4j_status": "connected",
+                "kb_entities_count": int(rec["c"]) if rec else len(NODES),
+            }
+        except Exception:
+            self.close()
+            self._neo4j_unavailable_until = time.monotonic() + self.fallback_cooldown_seconds
+            return {
+                "neo4j_status": "fallback",
+                "kb_entities_count": self.local_store.stats()["nodes"],
+            }
+
 
 def load_kb_to_neo4j(
     uri: str | None = None,
@@ -418,8 +794,9 @@ def load_kb_to_neo4j(
     database: str | None = None,
     clear_existing: bool = True,
 ) -> dict[str, Any]:
-    """Nạp toàn bộ 49 nodes và 55 relations lên Neo4j Desktop hoặc AuraDB Cloud."""
+    """Nạp 49 nút :KBEntity, 55 quan hệ chuẩn và lớp dịch tễ :CohortGroup lên Neo4j."""
     validate_kb_integrity()
+    cohort_rows = build_cohort_stats()
     target_uri = uri or os.getenv("NEO4J_URI") or config.NEO4J_URI
     target_user = user or os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or config.NEO4J_USER
     target_password = password or os.getenv("NEO4J_PASSWORD") or config.NEO4J_PASSWORD
@@ -438,8 +815,17 @@ def load_kb_to_neo4j(
                 "CREATE CONSTRAINT kb_entity_id IF NOT EXISTS "
                 "FOR (n:KBEntity) REQUIRE n.id IS UNIQUE"
             )
+            session.run(
+                "CREATE CONSTRAINT cohort_group_id IF NOT EXISTS "
+                "FOR (c:CohortGroup) REQUIRE c.id IS UNIQUE"
+            )
+            session.run(
+                "CREATE CONSTRAINT audit_log_request_id IF NOT EXISTS "
+                "FOR (a:AuditLog) REQUIRE a.request_id IS UNIQUE"
+            )
             if clear_existing:
                 session.run("MATCH (n:KBEntity) DETACH DELETE n")
+                session.run("MATCH (c:CohortGroup) DETACH DELETE c")
 
             for node in NODES:
                 label = node["label"]
@@ -466,19 +852,53 @@ def load_kb_to_neo4j(
                 )
                 session.run(cypher, **rel)
 
-            node_count = session.run(
+            for cohort in cohort_rows:
+                session.run(
+                    "MERGE (c:CohortGroup {id: $id}) "
+                    "SET c.name = $name, "
+                    "c.category = $category, "
+                    "c.rule_desc = $rule_desc, "
+                    "c.dataset_total = $dataset_total, "
+                    "c.sample_count = $sample_count, "
+                    "c.positive_count = $positive_count, "
+                    "c.prevalence_pct = $prevalence_pct, "
+                    "c.summary_vi = $summary_vi, "
+                    "c.source_id = $source_id",
+                    **cohort,
+                )
+                for target_id in cohort["target_kb_ids"]:
+                    session.run(
+                        "MATCH (c:CohortGroup {id: $cid}), (e:KBEntity {id: $eid}) "
+                        "MERGE (c)-[r:SUPPORTS_EVIDENCE]->(e) "
+                        "SET r.prevalence_pct = $prevalence_pct, r.sample_count = $sample_count",
+                        cid=cohort["id"],
+                        eid=target_id,
+                        prevalence_pct=cohort["prevalence_pct"],
+                        sample_count=cohort["sample_count"],
+                    )
+
+            kb_node_count = session.run(
                 "MATCH (n:KBEntity) RETURN count(n) AS c"
             ).single()["c"]
-            rel_count = session.run(
+            cohort_node_count = session.run(
+                "MATCH (c:CohortGroup) RETURN count(c) AS c"
+            ).single()["c"]
+            kb_rel_count = session.run(
                 "MATCH (:KBEntity)-[r]->(:KBEntity) RETURN count(r) AS c"
+            ).single()["c"]
+            cohort_rel_count = session.run(
+                "MATCH (:CohortGroup)-[r:SUPPORTS_EVIDENCE]->(:KBEntity) RETURN count(r) AS c"
             ).single()["c"]
 
         return {
             "status": "loaded_neo4j",
             "uri": target_uri,
             "database": target_database,
-            "nodes_loaded": int(node_count),
-            "relations_loaded": int(rel_count),
+            "nodes_loaded": int(kb_node_count),
+            "cohort_nodes_loaded": int(cohort_node_count),
+            "relations_loaded": int(kb_rel_count),
+            "cohort_relations_loaded": int(cohort_rel_count),
+            "total_relations_loaded": int(kb_rel_count + cohort_rel_count),
             "sources": list(SOURCES.keys()),
         }
     finally:
@@ -488,19 +908,25 @@ def load_kb_to_neo4j(
 def main() -> None:
     try:
         result = load_kb_to_neo4j()
-        print("=== NẠP KNOWLEDGE GRAPH LÊN NEO4J THÀNH CÔNG ===")
-        print(f"URI      : {result['uri']}")
-        print(f"Database : {result['database']}")
-        print(f"Nodes    : {result['nodes_loaded']}")
-        print(f"Relations: {result['relations_loaded']}")
-        print(f"Sources  : {result['sources']}")
+        print("=== NẠP KNOWLEDGE GRAPH 2 LỚP LÊN NEO4J THÀNH CÔNG ===")
+        print(f"URI                     : {result['uri']}")
+        print(f"Database                : {result['database']}")
+        print(f"Nút :KBEntity (Tri thức): {result['nodes_loaded']}")
+        print(f"Nút :CohortGroup (Pima) : {result['cohort_nodes_loaded']}")
+        print(
+            f"Quan hệ                 : {result['total_relations_loaded']} "
+            f"({result['relations_loaded']} tri thức chuẩn + "
+            f"{result['cohort_relations_loaded']} SUPPORTS_EVIDENCE)"
+        )
+        print(f"Sources                 : {result['sources']}")
     except Exception as exc:
         local = LocalGraphStore()
         stats = local.stats()
         print(f"Cảnh báo: Không thể kết nối Neo4j ({exc}).")
         print(
             f"Đã kiểm tra bộ nhớ dự phòng LocalGraphStore (NetworkX): "
-            f"{stats['nodes']} nodes, {stats['relations']} relations sẵn sàng."
+            f"{stats['nodes']} :KBEntity, {len(local.cohort_groups)} :CohortGroup, "
+            f"{stats['relations']} quan hệ sẵn sàng."
         )
         raise SystemExit(1) from exc
 

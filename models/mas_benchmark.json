@@ -8,23 +8,23 @@
     "neo4j": 50
   },
   "latency_ms": {
-    "avg_total_ms": 193.298,
-    "median_total_ms": 164.035,
-    "p95_total_ms": 257.923,
-    "min_total_ms": 155.892,
-    "max_total_ms": 1320.142,
+    "avg_total_ms": 213.509,
+    "median_total_ms": 177.118,
+    "p95_total_ms": 288.876,
+    "min_total_ms": 158.888,
+    "max_total_ms": 1698.626,
     "agent_avg_ms": {
-      "PatientDataAgent": 0.06,
-      "PredictionDLAgent": 19.42,
-      "RuleBasedAgent": 0.038,
-      "KGRAGAgent": 173.526,
-      "ExplanationAgent": 0.109,
-      "RLSimulationAgent": 0.023,
-      "MonitoringAgent": 0.012
+      "PatientDataAgent": 0.076,
+      "PredictionDLAgent": 28.282,
+      "RuleBasedAgent": 0.048,
+      "KGRAGAgent": 184.787,
+      "ExplanationAgent": 0.141,
+      "RLSimulationAgent": 0.026,
+      "MonitoringAgent": 0.017
     }
   },
-  "needs_human_review_count": 4,
-  "needs_human_review_rate": 0.08,
+  "needs_human_review_count": 6,
+  "needs_human_review_rate": 0.12,
   "citation_coverage_count": 50,
   "citation_coverage_rate": 1.0,
   "source_coverage_counts": {
@@ -67,23 +67,23 @@
       "local_fallback": 50
     },
     "latency_ms": {
-      "avg_total_ms": 21.039,
-      "median_total_ms": 20.252,
-      "p95_total_ms": 24.445,
-      "min_total_ms": 17.982,
-      "max_total_ms": 49.329,
+      "avg_total_ms": 31.232,
+      "median_total_ms": 31.579,
+      "p95_total_ms": 42.902,
+      "min_total_ms": 21.253,
+      "max_total_ms": 121.739,
       "agent_avg_ms": {
-        "PatientDataAgent": 0.057,
-        "PredictionDLAgent": 15.298,
-        "RuleBasedAgent": 0.037,
-        "KGRAGAgent": 5.412,
-        "ExplanationAgent": 0.102,
-        "RLSimulationAgent": 0.023,
-        "MonitoringAgent": 0.011
+        "PatientDataAgent": 0.062,
+        "PredictionDLAgent": 23.114,
+        "RuleBasedAgent": 0.045,
+        "KGRAGAgent": 7.726,
+        "ExplanationAgent": 0.123,
+        "RLSimulationAgent": 0.028,
+        "MonitoringAgent": 0.017
       }
     },
-    "needs_human_review_count": 4,
-    "needs_human_review_rate": 0.08,
+    "needs_human_review_count": 6,
+    "needs_human_review_rate": 0.12,
     "citation_coverage_rate": 1.0,
     "rag_stats": {
       "avg_kg_evidences_per_case": 8,
