@@ -404,3 +404,71 @@ def test_flask_api_endpoints(tmp_path) -> None:
         assert audit_json["total_logged"] == 2
     finally:
         coordinator.kg_agent.kg_client.close()
+
+
+def test_simulated_neo4j_outage_force_fallback(tmp_path) -> None:
+    """Test 8: Mô phỏng sự cố Neo4j (force_fallback=True) không khóa chết các request sau."""
+    audit_file = tmp_path / "force_fallback_audit.jsonl"
+    coordinator = CoordinatorAgent(audit_log_path=audit_file)
+    flask_app = create_app(coordinator=coordinator, audit_log_path=audit_file)
+    client = flask_app.test_client()
+
+    base_payload = {
+        "Pregnancies": 3,
+        "Glucose": 158,
+        "BloodPressure": 76,
+        "SkinThickness": 35,
+        "Insulin": 180,
+        "BMI": 34.5,
+        "DiabetesPedigreeFunction": 0.65,
+        "Age": 48,
+        "adherence_level": "AVERAGE",
+        "question": "Nguy cơ biến chứng thận và tim mạch?",
+    }
+
+    try:
+        # 1. Gọi với force_fallback=True -> bắt buộc trả local_fallback và đủ bằng chứng
+        resp_fb = client.post(
+            "/api/assess", json={**base_payload, "force_fallback": True}
+        )
+        assert resp_fb.status_code == 200
+        fb_data = resp_fb.get_json()
+        assert fb_data["is_valid"] is True
+        assert fb_data["kg_evidence"]["storage_mode"] == "local_fallback"
+        assert "Simulated Neo4j outage" in str(fb_data["kg_evidence"].get("fallback_reason", ""))
+        assert len(fb_data["kg_evidence"]["evidences"]) > 0
+        assert len(fb_data["kg_evidence"]["graph_paths"]) > 0
+
+        # 2. Gọi lại với force_fallback=False -> hệ thống KHÔNG bị khóa chết ở chế độ mô phỏng sự cố
+        resp_normal = client.post(
+            "/api/assess", json={**base_payload, "force_fallback": False}
+        )
+        assert resp_normal.status_code == 200
+        norm_data = resp_normal.get_json()
+        assert norm_data["is_valid"] is True
+        assert norm_data["kg_evidence"].get("fallback_reason") != "Simulated Neo4j outage (demo mode)"
+        assert norm_data["kg_evidence"]["storage_mode"] in {"neo4j", "local_fallback"}
+        assert len(norm_data["kg_evidence"]["evidences"]) > 0
+        assert len(norm_data["kg_evidence"]["graph_paths"]) > 0
+    finally:
+        coordinator.kg_agent.kg_client.close()
+
+
+def test_ablation_metrics_endpoint() -> None:
+    """Test 9: GET /api/metrics trả đầy đủ ablation_results gồm threshold_curve và calibration_curve."""
+    flask_app = create_app()
+    client = flask_app.test_client()
+    resp = client.get("/api/metrics")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "ablation_results" in data
+    ablation = data["ablation_results"]
+    assert isinstance(ablation, dict)
+    assert "threshold_curve" in ablation
+    assert len(ablation["threshold_curve"]) >= 10
+    assert "calibration_curve" in ablation
+    assert "uncalibrated" in ablation["calibration_curve"]
+    assert "calibrated" in ablation["calibration_curve"]
+    assert "ablation_1_calibration_threshold" in ablation
+    assert "ablation_2_dl_rule_conflict" in ablation
+    assert "ablation_3_bilingual_rag" in ablation

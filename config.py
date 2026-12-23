@@ -28,6 +28,9 @@ MODEL_COMPARISON_PATH: str = os.getenv(
 MAS_BENCHMARK_PATH: str = os.getenv(
     "MAS_BENCHMARK_PATH", "models/mas_benchmark.json"
 )
+ABLATION_RESULTS_PATH: str = os.getenv(
+    "ABLATION_RESULTS_PATH", "models/ablation_results.json"
+)
 
 NEO4J_URI: str = os.getenv("NEO4J_URI", "bolt://localhost:7687")
 NEO4J_USER: str = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or "neo4j"
@@ -53,6 +56,7 @@ class Config:
     MODEL_META_PATH = MODEL_META_PATH
     MODEL_COMPARISON_PATH = MODEL_COMPARISON_PATH
     MAS_BENCHMARK_PATH = MAS_BENCHMARK_PATH
+    ABLATION_RESULTS_PATH = ABLATION_RESULTS_PATH
     NEO4J_URI = NEO4J_URI
     NEO4J_USER = NEO4J_USER
     NEO4J_PASSWORD = NEO4J_PASSWORD

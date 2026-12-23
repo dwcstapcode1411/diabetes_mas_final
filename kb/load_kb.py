@@ -238,10 +238,24 @@ class KnowledgeGraphClient:
             self._driver = None
 
     def query_subgraph(
-        self, seed_ids: list[str]
+        self, seed_ids: list[str], force_fallback: bool = False
     ) -> dict[str, Any]:
         """Lấy seed nodes, lân cận 1 bước, đường đi suy luận 1-2 bước từ Neo4j hoặc Local."""
         clean_seeds = list(dict.fromkeys(seed_ids))
+        if force_fallback:
+            seed_nodes = self.local_store.get_nodes_by_ids(clean_seeds)
+            neighbor_nodes, relations = self.local_store.get_1hop_neighborhood(clean_seeds)
+            graph_paths = self.local_store.get_reasoning_paths(clean_seeds, max_paths=10)
+            return {
+                "storage_mode": "local_fallback",
+                "fallback_reason": "Simulated Neo4j outage (demo mode)",
+                "seed_nodes": seed_nodes,
+                "neighbor_nodes": neighbor_nodes,
+                "relations": relations,
+                "graph_paths": graph_paths,
+                "all_nodes": self.local_store.get_all_nodes(),
+            }
+
         now = time.monotonic()
         uri_disabled = not str(self.uri or "").strip() or str(self.uri).strip().lower() in {
             "none",

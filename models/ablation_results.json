@@ -1,0 +1,671 @@
+{
+  "dataset": "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\data\\diabetes_dataset.csv",
+  "split": {
+    "test_size": 0.2,
+    "random_state": 42,
+    "stratified": true,
+    "n_train": 614,
+    "n_test": 154
+  },
+  "optimal_threshold": 0.33,
+  "ablation_1_calibration_threshold": {
+    "n_test": 154,
+    "positive_count": 54,
+    "negative_count": 100,
+    "configs": [
+      {
+        "config": "A. MLP Raw (Uncalibrated, t=0.50)",
+        "threshold": 0.5,
+        "roc_auc": 0.819259,
+        "f1_score": 0.596154,
+        "recall": 0.574074,
+        "precision": 0.62,
+        "brier_score": 0.16605,
+        "tp": 31,
+        "fp": 19,
+        "tn": 81,
+        "fn": 23
+      },
+      {
+        "config": "B. MLP Calibrated (Isotonic, t=0.50)",
+        "threshold": 0.5,
+        "roc_auc": 0.816111,
+        "f1_score": 0.590476,
+        "recall": 0.574074,
+        "precision": 0.607843,
+        "brier_score": 0.169394,
+        "tp": 31,
+        "fp": 20,
+        "tn": 80,
+        "fn": 23
+      },
+      {
+        "config": "C. MLP Calibrated (Isotonic, t=0.33)",
+        "threshold": 0.33,
+        "roc_auc": 0.816111,
+        "f1_score": 0.691176,
+        "recall": 0.87037,
+        "precision": 0.573171,
+        "brier_score": 0.169394,
+        "tp": 47,
+        "fp": 35,
+        "tn": 65,
+        "fn": 7
+      }
+    ],
+    "fn_reduction_vs_raw_0_50": 16,
+    "fn_reduction_vs_cal_0_50": 16,
+    "brier_improvement_after_calibration": -0.003344
+  },
+  "ablation_2_dl_rule_conflict": {
+    "n_test": 154,
+    "total_positives": 54,
+    "optimal_threshold": 0.33,
+    "dl_only_at_optimal": {
+      "tp": 47,
+      "fn": 7,
+      "recall": 0.87037
+    },
+    "dl_plus_rule_at_optimal": {
+      "flagged_human_review_total": 27,
+      "flagged_when_dl_negative": 20,
+      "flagged_dl_negative_glucose_ge_140": 1,
+      "fn_caught_by_human_review": 1,
+      "effective_tp": 48,
+      "effective_fn": 6,
+      "effective_recall": 0.888889,
+      "recall_gain": 0.018519
+    },
+    "dl_vs_dl_plus_rule_at_0_50": {
+      "dl_only_recall": 0.574074,
+      "fn_caught_by_human_review": 4,
+      "effective_recall": 0.648148,
+      "recall_gain": 0.074074
+    },
+    "flagged_cases_sample": [
+      {
+        "test_index": 1,
+        "y_true": 0,
+        "glucose": 68.0,
+        "bmi": 35.5,
+        "dl_prob": 0.0711,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 7.1%)."
+        ]
+      },
+      {
+        "test_index": 5,
+        "y_true": 0,
+        "glucose": 100.0,
+        "bmi": 31.6,
+        "dl_prob": 0.1408,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 14.1%)."
+        ]
+      },
+      {
+        "test_index": 10,
+        "y_true": 0,
+        "glucose": 137.0,
+        "bmi": 33.2,
+        "dl_prob": 0.3371,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Mâu thuẫn DL-Rule: Glucose = 137 mg/dL (>= 126 mg/dL theo tiêu chuẩn ADA) nhưng mô hình DL dự đoán xác suất thấp (33.7% < 35%)."
+        ]
+      },
+      {
+        "test_index": 12,
+        "y_true": 0,
+        "glucose": 137.0,
+        "bmi": 24.8,
+        "dl_prob": 0.0886,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Mâu thuẫn DL-Rule: Glucose = 137 mg/dL (>= 126 mg/dL theo tiêu chuẩn ADA) nhưng mô hình DL dự đoán xác suất thấp (8.9% < 35%)."
+        ]
+      },
+      {
+        "test_index": 13,
+        "y_true": 0,
+        "glucose": 131.0,
+        "bmi": 23.7,
+        "dl_prob": 0.2628,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Mâu thuẫn DL-Rule: Glucose = 131 mg/dL (>= 126 mg/dL theo tiêu chuẩn ADA) nhưng mô hình DL dự đoán xác suất thấp (26.3% < 35%)."
+        ]
+      },
+      {
+        "test_index": 20,
+        "y_true": 0,
+        "glucose": 128.0,
+        "bmi": 21.1,
+        "dl_prob": 0.0886,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Mâu thuẫn DL-Rule: Glucose = 128 mg/dL (>= 126 mg/dL theo tiêu chuẩn ADA) nhưng mô hình DL dự đoán xác suất thấp (8.9% < 35%)."
+        ]
+      },
+      {
+        "test_index": 28,
+        "y_true": 1,
+        "glucose": 114.0,
+        "bmi": 32.8,
+        "dl_prob": 0.3371,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%)."
+        ]
+      },
+      {
+        "test_index": 40,
+        "y_true": 0,
+        "glucose": 100.0,
+        "bmi": 30.0,
+        "dl_prob": 0.3371,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%)."
+        ]
+      },
+      {
+        "test_index": 41,
+        "y_true": 0,
+        "glucose": 67.0,
+        "bmi": 45.3,
+        "dl_prob": 0.0886,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 8.9%)."
+        ]
+      },
+      {
+        "test_index": 43,
+        "y_true": 1,
+        "glucose": 123.0,
+        "bmi": 32.0,
+        "dl_prob": 0.3371,
+        "dl_tier": "LOW",
+        "rule_tier": "HIGH",
+        "reasons": [
+          "Chênh lệch phân tầng lớn giữa Luật lâm sàng (HIGH) và Deep Learning (LOW, 33.7%)."
+        ]
+      }
+    ]
+  },
+  "ablation_3_bilingual_rag": {
+    "n_queries": 10,
+    "bilingual_off": {
+      "bilingual_expansion_enabled": false,
+      "n_queries": 10,
+      "avg_top3_doc_cosine": 0.1795,
+      "avg_english_doc_cosine": 0.0091,
+      "avg_top5_kg_node_cosine": 0.2328,
+      "english_doc_hits_total": 1,
+      "queries_with_english_doc_hit": 1,
+      "per_query": [
+        {
+          "query_id": 1,
+          "query": "biến chứng thận và võng mạc ở người đái tháo đường",
+          "top3_doc_mean_cosine": 0.2316,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.386)",
+            "S1_byt_vn.txt (0.160)",
+            "S1_byt_vn.txt (0.149)"
+          ]
+        },
+        {
+          "query_id": 2,
+          "query": "béo phì kháng insulin và hội chứng chuyển hóa",
+          "top3_doc_mean_cosine": 0.0984,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.0911,
+          "top_files": [
+            "S1_byt_vn.txt (0.126)",
+            "S2_ada_care.txt (0.091)",
+            "S1_byt_vn.txt (0.078)"
+          ]
+        },
+        {
+          "query_id": 3,
+          "query": "tăng huyết áp tâm trương và nguy cơ tim mạch",
+          "top3_doc_mean_cosine": 0.2314,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.371)",
+            "S1_byt_vn.txt (0.271)",
+            "S1_byt_vn.txt (0.052)"
+          ]
+        },
+        {
+          "query_id": 4,
+          "query": "đái tháo đường thai kỳ và tiền sử mang thai nhiều lần",
+          "top3_doc_mean_cosine": 0.2236,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.392)",
+            "S1_byt_vn.txt (0.166)",
+            "S1_byt_vn.txt (0.113)"
+          ]
+        },
+        {
+          "query_id": 5,
+          "query": "chế độ dinh dưỡng và vận động thể lực phòng ngừa",
+          "top3_doc_mean_cosine": 0.0725,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.088)",
+            "S1_byt_vn.txt (0.087)",
+            "S1_byt_vn.txt (0.043)"
+          ]
+        },
+        {
+          "query_id": 6,
+          "query": "tiền đái tháo đường và mục tiêu giảm cân",
+          "top3_doc_mean_cosine": 0.2332,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.273)",
+            "S1_byt_vn.txt (0.215)",
+            "S1_byt_vn.txt (0.211)"
+          ]
+        },
+        {
+          "query_id": 7,
+          "query": "bệnh thần kinh ngoại biên và biến chứng bàn chân",
+          "top3_doc_mean_cosine": 0.1263,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.302)",
+            "S1_byt_vn.txt (0.051)",
+            "S1_byt_vn.txt (0.026)"
+          ]
+        },
+        {
+          "query_id": 8,
+          "query": "xét nghiệm đường huyết lúc đói và ngưỡng chẩn đoán",
+          "top3_doc_mean_cosine": 0.2205,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.397)",
+            "S1_byt_vn.txt (0.155)",
+            "S1_byt_vn.txt (0.109)"
+          ]
+        },
+        {
+          "query_id": 9,
+          "query": "tiền sử gia đình di truyền và tầm soát theo tuổi",
+          "top3_doc_mean_cosine": 0.1525,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.298)",
+            "S1_byt_vn.txt (0.135)",
+            "S1_byt_vn.txt (0.025)"
+          ]
+        },
+        {
+          "query_id": 10,
+          "query": "hạ đường huyết và giảm muối kiểm soát huyết áp",
+          "top3_doc_mean_cosine": 0.2051,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.341)",
+            "S1_byt_vn.txt (0.140)",
+            "S1_byt_vn.txt (0.135)"
+          ]
+        }
+      ]
+    },
+    "bilingual_on": {
+      "bilingual_expansion_enabled": true,
+      "n_queries": 10,
+      "avg_top3_doc_cosine": 0.1704,
+      "avg_english_doc_cosine": 0.1368,
+      "avg_top5_kg_node_cosine": 0.2196,
+      "english_doc_hits_total": 11,
+      "queries_with_english_doc_hit": 9,
+      "per_query": [
+        {
+          "query_id": 1,
+          "query": "biến chứng thận và võng mạc ở người đái tháo đường",
+          "top3_doc_mean_cosine": 0.1814,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.123,
+          "top_files": [
+            "S1_byt_vn.txt (0.298)",
+            "S1_byt_vn.txt (0.123)",
+            "S2_ada_care.txt (0.123)"
+          ]
+        },
+        {
+          "query_id": 2,
+          "query": "béo phì kháng insulin và hội chứng chuyển hóa",
+          "top3_doc_mean_cosine": 0.192,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.3871,
+          "top_files": [
+            "S2_ada_care.txt (0.387)",
+            "S3_who_guidelines.txt (0.117)",
+            "S1_byt_vn.txt (0.072)"
+          ]
+        },
+        {
+          "query_id": 3,
+          "query": "tăng huyết áp tâm trương và nguy cơ tim mạch",
+          "top3_doc_mean_cosine": 0.1891,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.1462,
+          "top_files": [
+            "S1_byt_vn.txt (0.243)",
+            "S1_byt_vn.txt (0.178)",
+            "S2_ada_care.txt (0.146)"
+          ]
+        },
+        {
+          "query_id": 4,
+          "query": "đái tháo đường thai kỳ và tiền sử mang thai nhiều lần",
+          "top3_doc_mean_cosine": 0.1981,
+          "english_doc_hits": 0,
+          "english_doc_max_cosine": 0.0,
+          "top_files": [
+            "S1_byt_vn.txt (0.352)",
+            "S1_byt_vn.txt (0.144)",
+            "S1_byt_vn.txt (0.098)"
+          ]
+        },
+        {
+          "query_id": 5,
+          "query": "chế độ dinh dưỡng và vận động thể lực phòng ngừa",
+          "top3_doc_mean_cosine": 0.1107,
+          "english_doc_hits": 2,
+          "english_doc_max_cosine": 0.1621,
+          "top_files": [
+            "S3_who_guidelines.txt (0.162)",
+            "S2_ada_care.txt (0.122)",
+            "S1_byt_vn.txt (0.048)"
+          ]
+        },
+        {
+          "query_id": 6,
+          "query": "tiền đái tháo đường và mục tiêu giảm cân",
+          "top3_doc_mean_cosine": 0.1875,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.2084,
+          "top_files": [
+            "S2_ada_care.txt (0.208)",
+            "S1_byt_vn.txt (0.187)",
+            "S1_byt_vn.txt (0.167)"
+          ]
+        },
+        {
+          "query_id": 7,
+          "query": "bệnh thần kinh ngoại biên và biến chứng bàn chân",
+          "top3_doc_mean_cosine": 0.1268,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.087,
+          "top_files": [
+            "S1_byt_vn.txt (0.251)",
+            "S2_ada_care.txt (0.087)",
+            "S1_byt_vn.txt (0.042)"
+          ]
+        },
+        {
+          "query_id": 8,
+          "query": "xét nghiệm đường huyết lúc đói và ngưỡng chẩn đoán",
+          "top3_doc_mean_cosine": 0.2086,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.1224,
+          "top_files": [
+            "S1_byt_vn.txt (0.379)",
+            "S1_byt_vn.txt (0.124)",
+            "S2_ada_care.txt (0.122)"
+          ]
+        },
+        {
+          "query_id": 9,
+          "query": "tiền sử gia đình di truyền và tầm soát theo tuổi",
+          "top3_doc_mean_cosine": 0.1432,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.1445,
+          "top_files": [
+            "S1_byt_vn.txt (0.196)",
+            "S2_ada_care.txt (0.144)",
+            "S1_byt_vn.txt (0.089)"
+          ]
+        },
+        {
+          "query_id": 10,
+          "query": "hạ đường huyết và giảm muối kiểm soát huyết áp",
+          "top3_doc_mean_cosine": 0.1663,
+          "english_doc_hits": 1,
+          "english_doc_max_cosine": 0.1424,
+          "top_files": [
+            "S1_byt_vn.txt (0.240)",
+            "S2_ada_care.txt (0.142)",
+            "S1_byt_vn.txt (0.116)"
+          ]
+        }
+      ]
+    },
+    "delta": {
+      "avg_top3_doc_cosine_gain": -0.0091,
+      "avg_english_doc_cosine_gain": 0.1277,
+      "english_doc_hits_gain": 10,
+      "queries_with_english_hit_gain": 8
+    }
+  },
+  "calibration_curve": {
+    "n_bins": 8,
+    "strategy": "uniform",
+    "uncalibrated": {
+      "mean_predicted_value": [
+        0.0551,
+        0.1777,
+        0.3204,
+        0.4265,
+        0.5581,
+        0.6822,
+        0.8103,
+        0.9168
+      ],
+      "fraction_of_positives": [
+        0.0536,
+        0.2353,
+        0.4,
+        0.625,
+        0.4286,
+        0.6875,
+        0.6471,
+        1.0
+      ],
+      "brier_score": 0.16605
+    },
+    "calibrated": {
+      "mean_predicted_value": [
+        0.0361,
+        0.1937,
+        0.3218,
+        0.4334,
+        0.5527,
+        0.7005,
+        0.8065,
+        0.92
+      ],
+      "fraction_of_positives": [
+        0.0536,
+        0.3,
+        0.4375,
+        0.4762,
+        0.5,
+        0.5,
+        0.68,
+        1.0
+      ],
+      "brier_score": 0.169394
+    }
+  },
+  "threshold_curve": [
+    {
+      "threshold": 0.1,
+      "precision": 0.509804,
+      "recall": 0.962963,
+      "f1": 0.666667,
+      "fn": 2,
+      "fp": 50
+    },
+    {
+      "threshold": 0.15,
+      "precision": 0.525773,
+      "recall": 0.944444,
+      "f1": 0.675497,
+      "fn": 3,
+      "fp": 46
+    },
+    {
+      "threshold": 0.2,
+      "precision": 0.549451,
+      "recall": 0.925926,
+      "f1": 0.689655,
+      "fn": 4,
+      "fp": 41
+    },
+    {
+      "threshold": 0.25,
+      "precision": 0.545455,
+      "recall": 0.888889,
+      "f1": 0.676056,
+      "fn": 6,
+      "fp": 40
+    },
+    {
+      "threshold": 0.3,
+      "precision": 0.564706,
+      "recall": 0.888889,
+      "f1": 0.690647,
+      "fn": 6,
+      "fp": 37
+    },
+    {
+      "threshold": 0.35,
+      "precision": 0.575342,
+      "recall": 0.777778,
+      "f1": 0.661417,
+      "fn": 12,
+      "fp": 31
+    },
+    {
+      "threshold": 0.4,
+      "precision": 0.602941,
+      "recall": 0.759259,
+      "f1": 0.672131,
+      "fn": 13,
+      "fp": 27
+    },
+    {
+      "threshold": 0.45,
+      "precision": 0.603448,
+      "recall": 0.648148,
+      "f1": 0.625,
+      "fn": 19,
+      "fp": 23
+    },
+    {
+      "threshold": 0.5,
+      "precision": 0.607843,
+      "recall": 0.574074,
+      "f1": 0.590476,
+      "fn": 23,
+      "fp": 20
+    },
+    {
+      "threshold": 0.55,
+      "precision": 0.617021,
+      "recall": 0.537037,
+      "f1": 0.574257,
+      "fn": 25,
+      "fp": 18
+    },
+    {
+      "threshold": 0.6,
+      "precision": 0.65,
+      "recall": 0.481481,
+      "f1": 0.553191,
+      "fn": 28,
+      "fp": 14
+    },
+    {
+      "threshold": 0.65,
+      "precision": 0.657895,
+      "recall": 0.462963,
+      "f1": 0.543478,
+      "fn": 29,
+      "fp": 13
+    },
+    {
+      "threshold": 0.7,
+      "precision": 0.685714,
+      "recall": 0.444444,
+      "f1": 0.539326,
+      "fn": 30,
+      "fp": 11
+    },
+    {
+      "threshold": 0.75,
+      "precision": 0.703704,
+      "recall": 0.351852,
+      "f1": 0.469136,
+      "fn": 35,
+      "fp": 8
+    },
+    {
+      "threshold": 0.8,
+      "precision": 0.769231,
+      "recall": 0.185185,
+      "f1": 0.298507,
+      "fn": 44,
+      "fp": 3
+    },
+    {
+      "threshold": 0.85,
+      "precision": 0.666667,
+      "recall": 0.074074,
+      "f1": 0.133333,
+      "fn": 50,
+      "fp": 2
+    },
+    {
+      "threshold": 0.9,
+      "precision": 1.0,
+      "recall": 0.037037,
+      "f1": 0.071429,
+      "fn": 52,
+      "fp": 0
+    }
+  ],
+  "exported_figures": [
+    "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\docs\\figures\\calibration_reliability.png",
+    "C:\\Users\\ducha\\OneDrive\\Desktop\\diabetes_mas_final\\docs\\figures\\precision_recall_threshold.png"
+  ]
+}

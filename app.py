@@ -60,6 +60,10 @@ def create_app(
             "mas_benchmark": _load_json_safe(
                 config.resolve_path(config.MAS_BENCHMARK_PATH)
             ),
+            "ablation_results": _load_json_safe(
+                config.resolve_path(config.ABLATION_RESULTS_PATH)
+            )
+            or {},
         }
 
     @app.get("/")
@@ -82,6 +86,7 @@ def create_app(
             model_comparison=metrics["model_comparison"],
             model_meta=metrics["model_meta"],
             mas_benchmark=metrics["mas_benchmark"],
+            ablation_results=metrics["ablation_results"],
         )
 
     @app.post("/api/assess")
@@ -105,17 +110,23 @@ def create_app(
             patient_input = {
                 key: val
                 for key, val in payload.items()
-                if key not in ("adherence_level", "question")
+                if key not in ("adherence_level", "question", "force_fallback")
             }
 
         adherence_level = str(payload.get("adherence_level", "AVERAGE")).strip().upper()
         question = str(payload.get("question", "") or "")
+        raw_force = payload.get("force_fallback", False)
+        if isinstance(raw_force, str):
+            force_fallback = raw_force.strip().lower() in ("true", "1", "yes", "on")
+        else:
+            force_fallback = bool(raw_force)
 
         try:
             result = mas_coordinator.assess(
                 patient_data=patient_input,
                 adherence_level=adherence_level,
                 question=question,
+                force_fallback=force_fallback,
             )
         except Exception as exc:
             return (

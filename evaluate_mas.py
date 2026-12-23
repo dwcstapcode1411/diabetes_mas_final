@@ -1,4 +1,4 @@
-"""Đánh giá benchmark toàn hệ thống 7 Agents trên 50 mẫu bệnh án thực tế."""
+"""Đánh giá benchmark 50 bệnh án trên cả Neo4j AuraDB Live và Local Graph Fallback."""
 
 from __future__ import annotations
 
@@ -60,17 +60,17 @@ def sample_50_valid_patients(
     return records, [int(val) for val in y_sample.tolist()]
 
 
-def run_mas_benchmark(
-    n_samples: int = 50,
-    output_path: str | Path | None = None,
+def _benchmark_mode(
+    samples: list[dict[str, Any]],
+    y_true: list[int],
+    force_fallback: bool,
+    audit_log_path: Path,
 ) -> dict[str, Any]:
-    """Chạy 50 mẫu qua CoordinatorAgent và đo độ trễ, review rate & độ phủ trích dẫn."""
-    samples, y_true = sample_50_valid_patients(n_samples=n_samples)
-    benchmark_log = config.LOGS_DIR / "benchmark_audit.jsonl"
-    if benchmark_log.exists():
-        benchmark_log.unlink()
+    """Chạy 50 mẫu bệnh án qua CoordinatorAgent theo 1 chế độ (Live Neo4j hoặc Local Fallback)."""
+    if audit_log_path.exists():
+        audit_log_path.unlink()
 
-    coordinator = CoordinatorAgent(audit_log_path=benchmark_log)
+    coordinator = CoordinatorAgent(audit_log_path=audit_log_path)
     adherence_cycle = ("GOOD", "AVERAGE", "POOR")
     questions = (
         "Đánh giá nguy cơ đái tháo đường và khuyến cáo theo dõi?",
@@ -101,7 +101,10 @@ def run_mas_benchmark(
             adherence = adherence_cycle[idx % len(adherence_cycle)]
             question = questions[idx % len(questions)]
             res = coordinator.assess(
-                patient, adherence_level=adherence, question=question
+                patient,
+                adherence_level=adherence,
+                question=question,
+                force_fallback=force_fallback,
             )
             if not res.get("is_valid"):
                 continue
@@ -152,7 +155,7 @@ def run_mas_benchmark(
         for agent, vals in agent_latencies.items()
     }
 
-    report: dict[str, Any] = {
+    return {
         "n_samples": len(samples),
         "success_count": success_count,
         "success_rate": round(success_count / len(samples), 4),
@@ -187,6 +190,43 @@ def run_mas_benchmark(
         },
     }
 
+
+def run_mas_benchmark(
+    n_samples: int = 50,
+    output_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Chạy benchmark 50 mẫu trên Neo4j AuraDB Live và đối chiếu với Local Graph Fallback."""
+    samples, y_true = sample_50_valid_patients(n_samples=n_samples)
+
+    live_report = _benchmark_mode(
+        samples,
+        y_true,
+        force_fallback=False,
+        audit_log_path=config.LOGS_DIR / "benchmark_audit.jsonl",
+    )
+    fallback_report = _benchmark_mode(
+        samples,
+        y_true,
+        force_fallback=True,
+        audit_log_path=config.LOGS_DIR / "benchmark_fallback_audit.jsonl",
+    )
+
+    live_used_neo4j = live_report["storage_modes"].get("neo4j", 0) > 0
+    report: dict[str, Any] = {
+        **live_report,
+        "neo4j_uri_configured": config.NEO4J_URI,
+        "neo4j_database_configured": config.NEO4J_DATABASE,
+        "primary_mode": "neo4j_auradb_live" if live_used_neo4j else "local_fallback",
+        "local_fallback_comparison": {
+            "storage_modes": fallback_report["storage_modes"],
+            "latency_ms": fallback_report["latency_ms"],
+            "needs_human_review_count": fallback_report["needs_human_review_count"],
+            "needs_human_review_rate": fallback_report["needs_human_review_rate"],
+            "citation_coverage_rate": fallback_report["citation_coverage_rate"],
+            "rag_stats": fallback_report["rag_stats"],
+        },
+    }
+
     target_path = config.resolve_path(output_path or config.MAS_BENCHMARK_PATH)
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(
@@ -197,16 +237,22 @@ def run_mas_benchmark(
 
 def main() -> None:
     report = run_mas_benchmark(n_samples=50)
-    print("=== BENCHMARK HỆ THỐNG MAS (50 MẪU BỆNH ÁN THỰC TẾ) ===")
+    fb = report["local_fallback_comparison"]
+    print("=== BENCHMARK HỆ THỐNG MAS (50 MẪU — NEO4J AURADB LIVE vs LOCAL FALLBACK) ===")
+    print(f"Chế độ chính (Live) : {report['primary_mode']} | {report['storage_modes']}")
     print(
         f"Thành công          : {report['success_count']}/{report['n_samples']} "
         f"({report['success_rate']:.1%})"
     )
-    print(f"Chế độ KG           : {report['storage_modes']}")
     print(
-        f"Độ trễ tổng (ms)    : Avg={report['latency_ms']['avg_total_ms']} ms | "
+        f"Độ trễ Live (ms)    : Avg={report['latency_ms']['avg_total_ms']} ms | "
         f"Median={report['latency_ms']['median_total_ms']} ms | "
         f"P95={report['latency_ms']['p95_total_ms']} ms"
+    )
+    print(
+        f"Độ trễ Fallback (ms): Avg={fb['latency_ms']['avg_total_ms']} ms | "
+        f"Median={fb['latency_ms']['median_total_ms']} ms | "
+        f"P95={fb['latency_ms']['p95_total_ms']} ms"
     )
     print(
         f"Needs Human Review  : {report['needs_human_review_count']}/{report['success_count']} "
@@ -216,9 +262,12 @@ def main() -> None:
         f"Độ phủ trích dẫn    : {report['citation_coverage_count']}/{report['success_count']} "
         f"({report['citation_coverage_rate']:.1%}) | Sources={report['source_coverage_counts']}"
     )
-    print("\nĐộ trễ trung bình từng Agent (ms):")
-    for agent_name, ms in report["latency_ms"]["agent_avg_ms"].items():
-        print(f"  - {agent_name:<20}: {ms:.3f} ms")
+    print("\nSo sánh độ trễ trung bình từng Agent (ms):")
+    print(f"  {'Agent':<20} | {'Live (ms)':>10} | {'Fallback (ms)':>13}")
+    print("  " + "-" * 49)
+    for agent_name, live_ms in report["latency_ms"]["agent_avg_ms"].items():
+        fb_ms = fb["latency_ms"]["agent_avg_ms"].get(agent_name, 0.0)
+        print(f"  {agent_name:<20} | {live_ms:>10.3f} | {fb_ms:>13.3f}")
     print(f"\nĐã lưu benchmark tại: {config.resolve_path(config.MAS_BENCHMARK_PATH)}")
 
 

@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Diabetes MAS v2 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</title>
+  <title>Diabetes MAS v3 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</title>
+  <!-- CDN nhẹ phía trình duyệt (không tốn RAM server) -->
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
   <style>
     :root {
       --bg: #f1f5fb;
@@ -57,7 +60,7 @@
     }
 
     .container {
-      max-width: 1420px;
+      max-width: 1440px;
       margin: 0 auto;
       padding: 20px 24px 48px;
     }
@@ -210,6 +213,34 @@
       border-color: var(--primary);
     }
 
+    /* Switch mô phỏng sự cố Neo4j */
+    .outage-toggle-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      border: 1px dashed var(--moderate);
+      background: var(--moderate-bg);
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+    .outage-toggle-box label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      margin: 0;
+    }
+    .outage-toggle-box input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--moderate);
+      cursor: pointer;
+    }
+
     .results-stack {
       display: flex;
       flex-direction: column;
@@ -304,6 +335,67 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
+    }
+
+    /* Interactive Subgraph Viewer */
+    .graph-canvas-wrap {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-alt);
+      overflow: hidden;
+      margin: 8px 0 10px;
+    }
+    #kgGraphCanvas {
+      width: 100%;
+      height: 340px;
+    }
+    .graph-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.76rem;
+      background: var(--surface);
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+    .node-detail-card {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--primary);
+      background: var(--surface-alt);
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+    }
+
+    /* Chart.js grid */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+      margin: 14px 0;
+    }
+    .chart-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .chart-box h4 {
+      margin: 0 0 8px;
+      font-size: 0.9rem;
+    }
+    .chart-wrap {
+      position: relative;
+      height: 270px;
+      width: 100%;
     }
 
     .kg-grid {
@@ -410,17 +502,64 @@
       color: var(--muted);
     }
 
+    .print-only { display: none; }
     .hidden { display: none !important; }
+
+    /* Tối ưu in ấn A4 thành Phiếu Kết quả Sàng lọc Lâm sàng (PDF) */
+    @page {
+      size: A4 portrait;
+      margin: 14mm;
+    }
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-size: 11.5pt;
+      }
+      .no-print,
+      header .header-actions,
+      .input-column,
+      #rawMessagesPanel,
+      #auditPanel,
+      #systemMetricsCard,
+      .graph-canvas-wrap,
+      #kgNodeDetailCard {
+        display: none !important;
+      }
+      .print-only {
+        display: block !important;
+      }
+      .container {
+        max-width: 100% !important;
+        padding: 0 !important;
+      }
+      .layout {
+        display: block !important;
+      }
+      .card {
+        box-shadow: none !important;
+        border: 1px solid #94a3b8 !important;
+        break-inside: avoid;
+        margin-bottom: 10pt;
+        background: #ffffff !important;
+      }
+      .alert-danger {
+        border: 2px solid #dc2626 !important;
+        background: #fef2f2 !important;
+        color: #991b1b !important;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <div class="brand">
-        <h1>Diabetes MAS v2 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
-        <p>AgentMessage v2.0 • Calibrated MLP (Early Stopping + Tuned Threshold 0.33) • Hybrid RAG (Neo4j / Local Fallback + Bilingual Docs) • RL Mô phỏng</p>
+        <h1>Diabetes MAS v3 — Hệ đa tác tử Hỗ trợ Sàng lọc Đái tháo đường</h1>
+        <p>AgentMessage v2.0 • Calibrated MLP (Early Stopping + Tuned Threshold 0.33) • Hybrid RAG (Neo4j AuraDB Live / NetworkX Fallback + Bilingual Docs) • RL Mô phỏng</p>
       </div>
-      <div class="header-actions">
+      <div class="header-actions no-print">
+        <button type="button" class="btn" id="btnPrintReport" disabled onclick="window.print()">🖨️ Xuất Phiếu Sàng lọc (PDF)</button>
         <button type="button" class="btn" id="btnToggleRawMsg" disabled>Raw Agent Messages (JSON)</button>
         <button type="button" class="btn" id="btnLoadAudit">Làm mới Audit Log</button>
         <button type="button" class="btn" id="btnToggleTheme">Chế độ Tối / Sáng</button>
@@ -429,7 +568,7 @@
 
     <div class="layout">
       <!-- Cột nhập liệu & 3 Quick Demo Presets -->
-      <section class="card">
+      <section class="card input-column no-print">
         <h2 class="card-title">Hồ sơ 8 chỉ số lâm sàng</h2>
 
         <div class="presets">
@@ -484,6 +623,14 @@
             </div>
           </div>
 
+          <div class="outage-toggle-box">
+            <label for="chkForceFallback">
+              <input type="checkbox" id="chkForceFallback" name="force_fallback" />
+              <span>Simulate Neo4j Outage (Demo Fallback)</span>
+            </label>
+            <span class="badge badge-moderate" id="outageStatusPill">Live</span>
+          </div>
+
           <button type="submit" class="btn btn-primary" id="btnSubmit">
             Chạy Đánh giá Đa Tác Tử (7 Agents)
           </button>
@@ -492,14 +639,35 @@
 
       <!-- Cột kết quả trực quan -->
       <section class="results-stack">
-        <div id="emptyState" class="card placeholder">
+        <div id="emptyState" class="card placeholder no-print">
           Chọn nhanh 1 trong 3 <strong>Quick Demo Presets</strong> bên trái hoặc nhập 8 chỉ số sinh học rồi nhấn
-          <strong>Chạy Đánh giá Đa Tác Tử (7 Agents)</strong> để trình chiếu kết quả XAI, Knowledge Graph và RL.
+          <strong>Chạy Đánh giá Đa Tác Tử (7 Agents)</strong> để trình chiếu kết quả XAI, Interactive Knowledge Graph và RL.
         </div>
 
         <div id="validationErrorBox" class="alert-error-box hidden"></div>
 
         <div id="resultsContainer" class="results-stack hidden">
+          <!-- Khối chỉ hiển thị khi in PDF (A4) -->
+          <div id="printPatientSummary" class="card print-only">
+            <h2 style="margin:0 0 6px;">PHIẾU KẾT QUẢ SÀNG LỌC NGUY CƠ ĐÁI THÁO ĐƯỜNG (DIABETES MAS V3)</h2>
+            <div id="printMetaLine" style="font-size:0.85rem; color:#334155; margin-bottom:8px;"></div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Pregnancies</th>
+                  <th>Glucose</th>
+                  <th>BloodPressure</th>
+                  <th>SkinThickness</th>
+                  <th>Insulin</th>
+                  <th>BMI</th>
+                  <th>DPF</th>
+                  <th>Age</th>
+                </tr>
+              </thead>
+              <tbody id="printFeaturesBody"></tbody>
+            </table>
+          </div>
+
           <!-- Khối 1: Dự đoán Deep Learning hiệu chuẩn & Đóng góp từng chỉ số -->
           <div class="card">
             <div class="card-title">
@@ -544,11 +712,27 @@
             <div id="rulesList"></div>
           </div>
 
-          <!-- Khối 3: Hybrid RAG — Đường đi đồ thị + Thực thể KG + Tài liệu y khoa -->
+          <!-- Khối 3: Hybrid RAG — Interactive Subgraph Viewer + Đường đi đồ thị + Thực thể KG + Tài liệu y khoa -->
           <div class="card">
             <div class="card-title">
               <span>3. Hybrid RAG: Bằng chứng Đồ thị Tri thức &amp; Tài liệu Y khoa</span>
               <span id="kgModeBadge" class="badge"></span>
+            </div>
+
+            <div class="no-print">
+              <strong style="font-size:0.88rem;">Interactive Subgraph Viewer (Bấm vào nút để xem trích dẫn [S1]–[S3]):</strong>
+              <div class="graph-canvas-wrap">
+                <div class="graph-legend">
+                  <span><span class="legend-dot" style="background:#2563eb;"></span>Biomarker</span>
+                  <span><span class="legend-dot" style="background:#dc2626;"></span>Condition</span>
+                  <span><span class="legend-dot" style="background:#ea580c;"></span>Complication</span>
+                  <span><span class="legend-dot" style="background:#059669;"></span>Intervention</span>
+                  <span><span class="legend-dot" style="background:#d97706;"></span>RiskFactor</span>
+                  <span><span class="legend-dot" style="background:#7c3aed;"></span>Guideline</span>
+                </div>
+                <div id="kgGraphCanvas"></div>
+              </div>
+              <div id="kgNodeDetailCard" class="node-detail-card hidden"></div>
             </div>
 
             <div style="margin-bottom:12px;">
@@ -589,7 +773,7 @@
               <div id="interventionComparisonGrid" class="scenario-grid"></div>
             </div>
 
-            <div style="margin-top:14px;">
+            <div class="no-print" style="margin-top:14px;">
               <strong style="font-size:0.86rem;">Bảng Q-Values của 5 hành động nhắc lịch (Q-Table):</strong>
               <table style="margin-top:6px; background:var(--surface); border-radius:8px; overflow:hidden;">
                 <thead>
@@ -605,7 +789,7 @@
           </div>
 
           <!-- Khối 5B: Execution Trace -->
-          <div class="card">
+          <div class="card no-print">
             <div class="card-title">
               <span>5B. Execution Trace — Thời gian xử lý từng Agent (ms)</span>
               <span id="totalLatencyBadge" class="badge badge-source"></span>
@@ -625,7 +809,7 @@
         </div>
 
         <!-- Khối Raw Agent Messages (JSON) phục vụ demo -->
-        <div id="rawMessagesPanel" class="card hidden">
+        <div id="rawMessagesPanel" class="card hidden no-print">
           <div class="card-title">
             <span>Raw Agent Messages (Chuẩn AgentMessage v2.0 — 6 trường)</span>
             <button type="button" class="btn" onclick="document.getElementById('rawMessagesPanel').classList.add('hidden')">Đóng</button>
@@ -634,7 +818,7 @@
         </div>
 
         <!-- Khối Recent Audit Logs -->
-        <div id="auditPanel" class="card">
+        <div id="auditPanel" class="card no-print">
           <div class="card-title">
             <span>Recent Audit Logs (GET /api/audit • logs/audit.jsonl)</span>
             <span id="auditCountBadge" class="badge badge-source">Đang tải...</span>
@@ -660,16 +844,16 @@
           </details>
         </div>
 
-        <!-- Khối Hiệu năng Hệ thống & So sánh Mô hình -->
-        <div class="card" id="systemMetricsCard">
+        <!-- Khối Hiệu năng Hệ thống, Ablation Study & Biểu đồ Toán học -->
+        <div class="card no-print" id="systemMetricsCard">
           <div class="card-title">
-            <span>Hiệu năng Hệ thống MAS &amp; Đối chiếu Mô hình (GET /api/metrics)</span>
-            <span class="badge badge-source">model_comparison.json + mas_benchmark.json</span>
+            <span>Hiệu năng Hệ thống MAS, Ablation Study &amp; Biểu đồ Toán học (GET /api/metrics)</span>
+            <span class="badge badge-source">model_comparison + ablation_results + mas_benchmark</span>
           </div>
 
           {% if model_comparison %}
           <strong style="font-size:0.88rem;">A. Đối chiếu 3 Mô hình trên tập Test (n={{ model_comparison.split.n_test }} • Ngưỡng tối ưu OOF CV):</strong>
-          <table style="margin-top:6px; margin-bottom:14px;">
+          <table style="margin-top:6px; margin-bottom:16px;">
             <thead>
               <tr>
                 <th>Mô hình</th>
@@ -699,31 +883,59 @@
           <p style="font-size:0.85rem; color:var(--muted);">Chưa có models/model_comparison.json.</p>
           {% endif %}
 
+          <!-- Ablation Study (3 thực nghiệm) + 2 Biểu đồ Chart.js -->
+          <div id="ablationSection">
+            <strong style="font-size:0.88rem;">B. Thực nghiệm Ablation Study (Hiệu chuẩn &amp; Ngưỡng • DL+Rule • Song ngữ RAG):</strong>
+            <div id="ablationTablesContainer" style="margin-top:8px;">
+              <p style="font-size:0.84rem; color:var(--muted);">Đang tải kết quả Ablation Study từ <code>/api/metrics</code>...</p>
+            </div>
+
+            <div class="charts-grid">
+              <div class="chart-box">
+                <h4>Biểu đồ 1: Reliability Diagram (Calibration Curve)</h4>
+                <div class="chart-wrap">
+                  <canvas id="calibrationChart"></canvas>
+                </div>
+              </div>
+              <div class="chart-box">
+                <h4>Biểu đồ 2: Precision – Recall – F1 theo Ngưỡng Quyết định τ</h4>
+                <div class="chart-wrap">
+                  <canvas id="thresholdChart"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {% if mas_benchmark %}
-          <strong style="font-size:0.88rem;">B. Benchmark Toàn Hệ thống 7 Agents ({{ mas_benchmark.n_samples }} mẫu bệnh án thực tế):</strong>
+          <strong style="font-size:0.88rem;">C. Benchmark Toàn Hệ thống 7 Agents ({{ mas_benchmark.n_samples }} mẫu bệnh án thực tế • {{ mas_benchmark.primary_mode|default('live') }}):</strong>
           <div class="kpi-grid" style="margin-top:8px;">
             <div class="kpi-box">
               <small>Tỷ lệ thành công</small>
               <strong>{{ mas_benchmark.success_count }}/{{ mas_benchmark.n_samples }} ({{ "%.0f"|format(mas_benchmark.success_rate * 100) }}%)</strong>
             </div>
             <div class="kpi-box">
-              <small>Độ trễ TB / Trung vị / P95</small>
-              <strong>{{ "%.3f"|format(mas_benchmark.latency_ms.avg_total_ms) }} / {{ "%.3f"|format(mas_benchmark.latency_ms.median_total_ms) }} / {{ "%.3f"|format(mas_benchmark.latency_ms.p95_total_ms) }} ms</strong>
+              <small>Độ trễ Live (TB / Trung vị / P95)</small>
+              <strong>{{ "%.1f"|format(mas_benchmark.latency_ms.avg_total_ms) }} / {{ "%.1f"|format(mas_benchmark.latency_ms.median_total_ms) }} / {{ "%.1f"|format(mas_benchmark.latency_ms.p95_total_ms) }} ms</strong>
             </div>
+            {% if mas_benchmark.local_fallback_comparison %}
             <div class="kpi-box">
-              <small>Needs Human Review</small>
-              <strong>{{ mas_benchmark.needs_human_review_count }}/{{ mas_benchmark.success_count }} ({{ "%.1f"|format(mas_benchmark.needs_human_review_rate * 100) }}%)</strong>
+              <small>Độ trễ Fallback (TB / Trung vị / P95)</small>
+              <strong>{{ "%.1f"|format(mas_benchmark.local_fallback_comparison.latency_ms.avg_total_ms) }} / {{ "%.1f"|format(mas_benchmark.local_fallback_comparison.latency_ms.median_total_ms) }} / {{ "%.1f"|format(mas_benchmark.local_fallback_comparison.latency_ms.p95_total_ms) }} ms</strong>
             </div>
+            {% endif %}
             <div class="kpi-box">
-              <small>Độ phủ trích dẫn [S1-S3]</small>
-              <strong>{{ "%.0f"|format(mas_benchmark.citation_coverage_rate * 100) }}%</strong>
+              <small>Needs Human Review / Trích dẫn</small>
+              <strong>{{ "%.1f"|format(mas_benchmark.needs_human_review_rate * 100) }}% / {{ "%.0f"|format(mas_benchmark.citation_coverage_rate * 100) }}%</strong>
             </div>
           </div>
           <table>
             <thead>
               <tr>
                 <th>Agent</th>
-                <th>Độ trễ trung bình (ms)</th>
+                <th>Độ trễ TB Live (ms)</th>
+                {% if mas_benchmark.local_fallback_comparison %}
+                <th>Độ trễ TB Local Fallback (ms)</th>
+                {% endif %}
               </tr>
             </thead>
             <tbody>
@@ -731,6 +943,9 @@
               <tr>
                 <td><strong>{{ ag }}</strong></td>
                 <td>{{ "%.3f"|format(ms) }} ms</td>
+                {% if mas_benchmark.local_fallback_comparison %}
+                <td>{{ "%.3f"|format(mas_benchmark.local_fallback_comparison.latency_ms.agent_avg_ms.get(ag, 0.0)) }} ms</td>
+                {% endif %}
               </tr>
               {% endfor %}
             </tbody>
@@ -783,7 +998,20 @@
       }
     };
 
+    const NODE_GROUP_COLORS = {
+      Biomarker: { background: "#2563eb", border: "#1e40af" },
+      Condition: { background: "#dc2626", border: "#991b1b" },
+      Complication: { background: "#ea580c", border: "#9a3412" },
+      Intervention: { background: "#059669", border: "#065f46" },
+      RiskFactor: { background: "#d97706", border: "#92400e" },
+      Guideline: { background: "#7c3aed", border: "#5b21b6" }
+    };
+
     let latestRawMessages = null;
+    let kgNetworkInstance = null;
+    let calibrationChartInstance = null;
+    let thresholdChartInstance = null;
+
     const htmlEl = document.documentElement;
     const savedTheme = localStorage.getItem("mas_theme") || "light";
     htmlEl.setAttribute("data-theme", savedTheme);
@@ -792,6 +1020,18 @@
       const next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
       htmlEl.setAttribute("data-theme", next);
       localStorage.setItem("mas_theme", next);
+    });
+
+    const chkForceFallback = document.getElementById("chkForceFallback");
+    const outageStatusPill = document.getElementById("outageStatusPill");
+    chkForceFallback.addEventListener("change", () => {
+      if (chkForceFallback.checked) {
+        outageStatusPill.className = "badge badge-high";
+        outageStatusPill.textContent = "Outage ON";
+      } else {
+        outageStatusPill.className = "badge badge-low";
+        outageStatusPill.textContent = "Live";
+      }
     });
 
     document.getElementById("btnToggleRawMsg").addEventListener("click", () => {
@@ -871,8 +1111,317 @@
       }
     }
 
+    async function loadAblationAndCharts() {
+      const container = document.getElementById("ablationTablesContainer");
+      try {
+        const resp = await fetch("/api/metrics");
+        const data = await resp.json();
+        const ab = data.ablation_results || {};
+        if (!ab.ablation_1_calibration_threshold) {
+          container.innerHTML = '<p style="font-size:0.84rem; color:var(--muted);">Chưa có <code>models/ablation_results.json</code>. Hãy chạy <code>python evaluate_ablation.py</code>.</p>';
+          return;
+        }
+
+        const ab1Rows = (ab.ablation_1_calibration_threshold.configs || []).map(r => `
+          <tr>
+            <td><strong>${escapeHtml(r.config)}</strong></td>
+            <td>${Number(r.roc_auc).toFixed(4)}</td>
+            <td><strong>${Number(r.f1_score).toFixed(4)}</strong></td>
+            <td><strong>${(Number(r.recall) * 100).toFixed(2)}%</strong></td>
+            <td>${(Number(r.precision) * 100).toFixed(2)}%</td>
+            <td>${Number(r.brier_score).toFixed(4)}</td>
+            <td><span class="badge ${r.fn <= 10 ? 'badge-low' : 'badge-high'}">${r.fn}</span></td>
+            <td>${r.fp}</td>
+          </tr>
+        `).join("");
+
+        const ab2Opt = ab.ablation_2_dl_rule_conflict.dl_plus_rule_at_optimal;
+        const ab2Dl = ab.ablation_2_dl_rule_conflict.dl_only_at_optimal;
+        const ab2Half = ab.ablation_2_dl_rule_conflict.dl_vs_dl_plus_rule_at_0_50;
+        const ab3Off = ab.ablation_3_bilingual_rag.bilingual_off;
+        const ab3On = ab.ablation_3_bilingual_rag.bilingual_on;
+
+        container.innerHTML = `
+          <table style="margin-bottom:12px;">
+            <thead>
+              <tr>
+                <th>Ablation 1 — Cấu hình DL (Test n=${ab.ablation_1_calibration_threshold.n_test})</th>
+                <th>ROC-AUC</th>
+                <th>F1</th>
+                <th>Recall</th>
+                <th>Precision</th>
+                <th>Brier</th>
+                <th>FN (Bỏ sót)</th>
+                <th>FP</th>
+              </tr>
+            </thead>
+            <tbody>${ab1Rows}</tbody>
+          </table>
+
+          <div class="kpi-grid">
+            <div class="kpi-box">
+              <small>Ablation 2 (Ngưỡng 0.33): DL → DL+Rule</small>
+              <strong>${(ab2Dl.recall * 100).toFixed(2)}% → ${(ab2Opt.effective_recall * 100).toFixed(2)}%</strong>
+              <small>Bắt thêm ${ab2Opt.fn_caught_by_human_review} ca FN (${ab2Opt.flagged_human_review_total} ca gắn cờ)</small>
+            </div>
+            <div class="kpi-box">
+              <small>Ablation 2 (Ngưỡng 0.50): DL → DL+Rule</small>
+              <strong>${(ab2Half.dl_only_recall * 100).toFixed(2)}% → ${(ab2Half.effective_recall * 100).toFixed(2)}%</strong>
+              <small>Bắt thêm ${ab2Half.fn_caught_by_human_review} ca FN nhờ luật ADA/WHO</small>
+            </div>
+            <div class="kpi-box">
+              <small>Ablation 3: EN Doc Cosine (Tắt → Bật)</small>
+              <strong>${Number(ab3Off.avg_english_doc_cosine).toFixed(4)} → ${Number(ab3On.avg_english_doc_cosine).toFixed(4)}</strong>
+              <small>Tài liệu ADA/WHO tiếng Anh (S2, S3)</small>
+            </div>
+            <div class="kpi-box">
+              <small>Ablation 3: Truy xuất S2/S3 Hits (Tắt → Bật)</small>
+              <strong>${ab3Off.english_doc_hits_total}/30 → ${ab3On.english_doc_hits_total}/30</strong>
+              <small>${ab3Off.queries_with_english_doc_hit}/10 → ${ab3On.queries_with_english_doc_hit}/10 câu hỏi tiếng Việt</small>
+            </div>
+          </div>
+        `;
+
+        renderAblationCharts(ab);
+      } catch (err) {
+        container.innerHTML = `<p style="font-size:0.84rem; color:var(--high);">Lỗi tải dữ liệu Ablation: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function renderAblationCharts(ab) {
+      if (typeof Chart === "undefined") {
+        setTimeout(() => renderAblationCharts(ab), 300);
+        return;
+      }
+
+      // Chart 1: Reliability Diagram
+      const calCtx = document.getElementById("calibrationChart");
+      const calData = ab.calibration_curve;
+      if (calCtx && calData) {
+        if (calibrationChartInstance) calibrationChartInstance.destroy();
+        const rawPts = calData.uncalibrated.mean_predicted_value.map((x, i) => ({
+          x,
+          y: calData.uncalibrated.fraction_of_positives[i]
+        }));
+        const calPts = calData.calibrated.mean_predicted_value.map((x, i) => ({
+          x,
+          y: calData.calibrated.fraction_of_positives[i]
+        }));
+
+        calibrationChartInstance = new Chart(calCtx, {
+          type: "scatter",
+          data: {
+            datasets: [
+              {
+                label: "Lý tưởng (y = x)",
+                data: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+                showLine: true,
+                borderColor: "#64748b",
+                borderDash: [6, 5],
+                pointRadius: 0,
+                borderWidth: 1.5
+              },
+              {
+                label: `MLP Raw (Brier=${calData.uncalibrated.brier_score.toFixed(4)})`,
+                data: rawPts,
+                showLine: true,
+                borderColor: "#dc2626",
+                backgroundColor: "#dc2626",
+                pointRadius: 4,
+                borderWidth: 2
+              },
+              {
+                label: `MLP Calibrated Isotonic (Brier=${calData.calibrated.brier_score.toFixed(4)})`,
+                data: calPts,
+                showLine: true,
+                borderColor: "#1d4ed8",
+                backgroundColor: "#1d4ed8",
+                pointRadius: 4.5,
+                borderWidth: 2.4
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { title: { display: true, text: "Mean Predicted Probability" }, min: 0, max: 1 },
+              y: { title: { display: true, text: "Fraction of Positives" }, min: 0, max: 1 }
+            }
+          }
+        });
+      }
+
+      // Chart 2: Precision - Recall - F1 vs Threshold
+      const prCtx = document.getElementById("thresholdChart");
+      const curve = ab.threshold_curve || [];
+      const optT = Number(ab.optimal_threshold || 0.33);
+      if (prCtx && curve.length) {
+        if (thresholdChartInstance) thresholdChartInstance.destroy();
+        const labels = curve.map(p => p.threshold.toFixed(2));
+        const optIdx = curve.reduce(
+          (best, p, idx) => (Math.abs(p.threshold - optT) < Math.abs(curve[best].threshold - optT) ? idx : best),
+          0
+        );
+
+        thresholdChartInstance = new Chart(prCtx, {
+          type: "line",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Recall (Độ nhạy)",
+                data: curve.map(p => p.recall),
+                borderColor: "#dc2626",
+                backgroundColor: "#dc2626",
+                tension: 0.25,
+                pointRadius: curve.map((_, i) => (i === optIdx ? 6 : 3))
+              },
+              {
+                label: `F1-score (Tối ưu tại τ=${optT.toFixed(2)})`,
+                data: curve.map(p => p.f1),
+                borderColor: "#1d4ed8",
+                backgroundColor: "#1d4ed8",
+                tension: 0.25,
+                pointRadius: curve.map((_, i) => (i === optIdx ? 7 : 3))
+              },
+              {
+                label: "Precision",
+                data: curve.map(p => p.precision),
+                borderColor: "#059669",
+                backgroundColor: "#059669",
+                tension: 0.25,
+                pointRadius: 3
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { title: { display: true, text: `Ngưỡng quyết định τ (Đánh dấu gần τ* = ${optT.toFixed(2)})` } },
+              y: { title: { display: true, text: "Score" }, min: 0, max: 1.02 }
+            }
+          }
+        });
+      }
+    }
+
+    function renderInteractiveSubgraph(kg) {
+      const container = document.getElementById("kgGraphCanvas");
+      const detailCard = document.getElementById("kgNodeDetailCard");
+      detailCard.classList.add("hidden");
+
+      if (typeof vis === "undefined") {
+        container.innerHTML = "<div style='padding:24px; text-align:center; color:var(--muted);'>Không tải được thư viện vis-network CDN (chế độ offline). Đường đi đồ thị vẫn hiển thị đầy đủ bên dưới.</div>";
+        return;
+      }
+
+      const evMap = new Map();
+      (kg.evidences || []).forEach(ev => evMap.set(ev.id, ev));
+
+      const nodeMap = new Map();
+      function ensureNode(id, name, label, source_id, description, citation) {
+        if (!nodeMap.has(id)) {
+          const ev = evMap.get(id);
+          const resolvedLabel = label || (ev ? ev.label : "Entity");
+          const resolvedName = name || (ev ? ev.name : id);
+          const resolvedSource = source_id || (ev ? ev.source_id : "S1");
+          const palette = NODE_GROUP_COLORS[resolvedLabel] || { background: "#475569", border: "#1e293b" };
+          const shortName = resolvedName.length > 26 ? resolvedName.slice(0, 24) + "…" : resolvedName;
+          nodeMap.set(id, {
+            id,
+            label: `${shortName}\n[${resolvedSource}]`,
+            title: `${resolvedName} (${resolvedLabel}) [${resolvedSource}]`,
+            color: {
+              background: palette.background,
+              border: palette.border,
+              highlight: { background: palette.background, border: "#0f172a" }
+            },
+            font: { color: "#ffffff", size: 12, face: "Segoe UI" },
+            shape: "box",
+            margin: 8,
+            meta: {
+              id,
+              name: resolvedName,
+              group: resolvedLabel,
+              source_id: resolvedSource,
+              description: description || (ev ? ev.description : "Thực thể liên quan trong Knowledge Graph y khoa."),
+              citation: citation || (ev ? ev.citation : "Xem nguồn trích dẫn chuẩn [S1]/[S2]/[S3].")
+            }
+          });
+        }
+      }
+
+      (kg.evidences || []).forEach(ev => {
+        ensureNode(ev.id, ev.name, ev.label, ev.source_id, ev.description, ev.citation);
+      });
+
+      const edgeList = [];
+      const seenEdges = new Set();
+      (kg.relations || []).slice(0, 14).forEach(rel => {
+        ensureNode(rel.start_id, rel.start_name);
+        ensureNode(rel.end_id, rel.end_name);
+        const key = `${rel.start_id}|${rel.type}|${rel.end_id}`;
+        if (!seenEdges.has(key)) {
+          seenEdges.add(key);
+          edgeList.push({
+            from: rel.start_id,
+            to: rel.end_id,
+            label: rel.type,
+            arrows: "to",
+            font: { size: 10, align: "middle", color: "#475569", strokeWidth: 2, strokeColor: "#ffffff" },
+            color: { color: "#64748b", highlight: "#1d4ed8" },
+            smooth: { type: "dynamic" }
+          });
+        }
+      });
+
+      if (kgNetworkInstance) {
+        kgNetworkInstance.destroy();
+        kgNetworkInstance = null;
+      }
+
+      const visData = {
+        nodes: new vis.DataSet(Array.from(nodeMap.values())),
+        edges: new vis.DataSet(edgeList)
+      };
+      const options = {
+        physics: {
+          enabled: true,
+          barnesHut: { gravitationalConstant: -3200, springLength: 145, springConstant: 0.04 },
+          stabilization: { iterations: 120 }
+        },
+        interaction: { hover: true, navigationButtons: false, zoomView: true }
+      };
+
+      kgNetworkInstance = new vis.Network(container, visData, options);
+      kgNetworkInstance.on("click", params => {
+        if (!params.nodes || params.nodes.length === 0) return;
+        const clickedId = params.nodes[0];
+        const nodeObj = nodeMap.get(clickedId);
+        if (!nodeObj || !nodeObj.meta) return;
+        const m = nodeObj.meta;
+        detailCard.classList.remove("hidden");
+        detailCard.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+            <strong>${escapeHtml(m.name)}</strong>
+            <span>
+              <span class="badge badge-source">${escapeHtml(m.group)}</span>
+              <span class="badge badge-source">[${escapeHtml(m.source_id)}]</span>
+            </span>
+          </div>
+          <div style="margin-bottom:4px;">${escapeHtml(m.description)}</div>
+          <div style="font-size:0.78rem; color:var(--primary);"><strong>Trích dẫn:</strong> ${escapeHtml(m.citation)}</div>
+        `;
+      });
+    }
+
     document.getElementById("btnLoadAudit").addEventListener("click", loadRecentAuditLogs);
-    window.addEventListener("DOMContentLoaded", loadRecentAuditLogs);
+    window.addEventListener("DOMContentLoaded", () => {
+      loadRecentAuditLogs();
+      loadAblationAndCharts();
+    });
 
     document.getElementById("assessForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -883,8 +1432,9 @@
       const formData = new FormData(e.target);
       const payload = {};
       for (const [k, v] of formData.entries()) {
-        payload[k] = v;
+        if (k !== "force_fallback") payload[k] = v;
       }
+      payload.force_fallback = chkForceFallback.checked;
 
       const emptyState = document.getElementById("emptyState");
       const errorBox = document.getElementById("validationErrorBox");
@@ -909,6 +1459,7 @@
 
         if (!resp.ok || !data.is_valid) {
           resultsBox.classList.add("hidden");
+          document.getElementById("btnPrintReport").disabled = true;
           errorBox.classList.remove("hidden");
           const errs = (data.errors || ["Lỗi không xác định"]).map(err => `<li>${escapeHtml(err)}</li>`).join("");
           errorBox.innerHTML = `<strong>Lỗi kiểm tra dữ liệu đầu vào (PatientDataAgent):</strong><ul>${errs}</ul>`;
@@ -918,6 +1469,7 @@
 
         errorBox.classList.add("hidden");
         resultsBox.classList.remove("hidden");
+        document.getElementById("btnPrintReport").disabled = false;
         renderResults(data);
         loadRecentAuditLogs();
       } catch (err) {
@@ -932,6 +1484,23 @@
     });
 
     function renderResults(data) {
+      // Bản tóm tắt in PDF
+      const pd = data.patient_data || {};
+      document.getElementById("printMetaLine").textContent =
+        `Session: ${data.session_id} | Thời gian (UTC): ${data.timestamp_utc} | Nguồn KG: ${data.kg_evidence.storage_mode}`;
+      document.getElementById("printFeaturesBody").innerHTML = `
+        <tr>
+          <td>${escapeHtml(pd.Pregnancies)}</td>
+          <td>${escapeHtml(pd.Glucose)} mg/dL</td>
+          <td>${escapeHtml(pd.BloodPressure)} mmHg</td>
+          <td>${escapeHtml(pd.SkinThickness)} mm</td>
+          <td>${escapeHtml(pd.Insulin)} mu U/mL</td>
+          <td>${escapeHtml(pd.BMI)} kg/m²</td>
+          <td>${escapeHtml(pd.DiabetesPedigreeFunction)}</td>
+          <td>${escapeHtml(pd.Age)} tuổi</td>
+        </tr>
+      `;
+
       // 1. DL & Feature Contributions
       const dl = data.dl_prediction;
       const optThreshold = Number(dl.optimal_threshold ?? 0.33);
@@ -1003,16 +1572,19 @@
         </div>
       `).join("");
 
-      // 3. Hybrid KG + Graph Paths + Docs RAG
+      // 3. Hybrid KG + Interactive Subgraph + Graph Paths + Docs RAG
       const kg = data.kg_evidence;
       const kgBadge = document.getElementById("kgModeBadge");
       if (kg.storage_mode === "neo4j") {
         kgBadge.className = "badge badge-low";
-        kgBadge.textContent = "Neo4j Live";
+        kgBadge.textContent = "Neo4j AuraDB Live";
       } else {
         kgBadge.className = "badge badge-moderate";
-        kgBadge.textContent = "Local Graph Fallback";
+        const isSim = String(kg.fallback_reason || "").includes("Simulated");
+        kgBadge.textContent = isSim ? "Local Graph Fallback (Simulated Outage)" : "Local Graph Fallback";
       }
+
+      renderInteractiveSubgraph(kg);
 
       const gPaths = kg.graph_paths || [];
       document.getElementById("kgPathsList").innerHTML = gPaths.length

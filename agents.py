@@ -663,11 +663,15 @@ class KGRAGAgent:
         patient_msg: AgentMessage,
         question: str = "",
         top_k: int = 8,
+        force_fallback: bool = False,
+        use_bilingual_expansion: bool = True,
     ) -> AgentMessage:
         rule_result = rule_msg.payload
         cleaned_data = patient_msg.payload["cleaned_data"]
         seed_ids: list[str] = list(rule_result.get("kb_ids", []))
-        subgraph = self.kg_client.query_subgraph(seed_ids)
+        subgraph = self.kg_client.query_subgraph(
+            seed_ids, force_fallback=force_fallback
+        )
 
         all_nodes: list[dict[str, Any]] = subgraph["all_nodes"]
         seed_nodes: list[dict[str, Any]] = subgraph["seed_nodes"]
@@ -685,7 +689,11 @@ class KGRAGAgent:
                 "sàng lọc nguy cơ đái tháo đường"
             )
         query_text = " ".join(query_parts)
-        expanded_query = self._expand_bilingual_query(query_text)
+        expanded_query = (
+            self._expand_bilingual_query(query_text)
+            if use_bilingual_expansion
+            else query_text
+        )
 
         tfidf_scores = self._score_nodes_tfidf(all_nodes, expanded_query)
         doc_passages = self._retrieve_doc_passages(expanded_query, top_n=3)
@@ -1012,6 +1020,7 @@ class CoordinatorAgent:
         patient_data: dict[str, Any],
         adherence_level: str = "AVERAGE",
         question: str = "",
+        force_fallback: bool = False,
     ) -> dict[str, Any]:
         """Chạy toàn bộ quy trình đa tác tử chuẩn hóa AgentMessage cho một phiên đánh giá."""
         overall_start = time.perf_counter()
@@ -1110,7 +1119,11 @@ class CoordinatorAgent:
 
         # 4. KGRAGAgent
         kg_msg, kg_ms = self._timed_call(
-            self.kg_agent.run, rule_msg, patient_msg, question=question
+            self.kg_agent.run,
+            rule_msg,
+            patient_msg,
+            question=question,
+            force_fallback=force_fallback,
         )
         messages.append(kg_msg)
         kg_res = kg_msg.payload

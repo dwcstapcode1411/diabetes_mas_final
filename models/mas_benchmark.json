@@ -5,22 +5,22 @@
   "positive_samples": 17,
   "negative_samples": 33,
   "storage_modes": {
-    "local_fallback": 50
+    "neo4j": 50
   },
   "latency_ms": {
-    "avg_total_ms": 88.964,
-    "median_total_ms": 23.826,
-    "p95_total_ms": 28.634,
-    "min_total_ms": 20.933,
-    "max_total_ms": 3267.373,
+    "avg_total_ms": 193.298,
+    "median_total_ms": 164.035,
+    "p95_total_ms": 257.923,
+    "min_total_ms": 155.892,
+    "max_total_ms": 1320.142,
     "agent_avg_ms": {
-      "PatientDataAgent": 0.061,
-      "PredictionDLAgent": 21.447,
-      "RuleBasedAgent": 0.044,
-      "KGRAGAgent": 67.137,
-      "ExplanationAgent": 0.126,
-      "RLSimulationAgent": 0.024,
-      "MonitoringAgent": 0.016
+      "PatientDataAgent": 0.06,
+      "PredictionDLAgent": 19.42,
+      "RuleBasedAgent": 0.038,
+      "KGRAGAgent": 173.526,
+      "ExplanationAgent": 0.109,
+      "RLSimulationAgent": 0.023,
+      "MonitoringAgent": 0.012
     }
   },
   "needs_human_review_count": 4,
@@ -58,5 +58,37 @@
     "roc_auc": 0.871658,
     "f1_score_tuned": 0.731707,
     "recall_tuned": 0.882353
+  },
+  "neo4j_uri_configured": "neo4j+s://83377747.databases.neo4j.io",
+  "neo4j_database_configured": "83377747",
+  "primary_mode": "neo4j_auradb_live",
+  "local_fallback_comparison": {
+    "storage_modes": {
+      "local_fallback": 50
+    },
+    "latency_ms": {
+      "avg_total_ms": 21.039,
+      "median_total_ms": 20.252,
+      "p95_total_ms": 24.445,
+      "min_total_ms": 17.982,
+      "max_total_ms": 49.329,
+      "agent_avg_ms": {
+        "PatientDataAgent": 0.057,
+        "PredictionDLAgent": 15.298,
+        "RuleBasedAgent": 0.037,
+        "KGRAGAgent": 5.412,
+        "ExplanationAgent": 0.102,
+        "RLSimulationAgent": 0.023,
+        "MonitoringAgent": 0.011
+      }
+    },
+    "needs_human_review_count": 4,
+    "needs_human_review_rate": 0.08,
+    "citation_coverage_rate": 1.0,
+    "rag_stats": {
+      "avg_kg_evidences_per_case": 8,
+      "avg_graph_paths_per_case": 9.6,
+      "avg_doc_passages_per_case": 3
+    }
   }
 }
