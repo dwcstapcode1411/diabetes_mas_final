@@ -6,7 +6,7 @@
 
 ## 1. Tổng quan đề tài
 
-Các mô hình học máy "hộp đen" đơn lẻ thường chỉ trả về một con số xác suất dự đoán mà thiếu căn cứ y khoa đối chiếu, không phát hiện được mâu thuẫn với ngưỡng lâm sàng chuẩn và dễ gây rủi ro âm tính giả. Dự án `diabetes_mas_final` triển khai kiến trúc **Hệ Đa Tác Tử Lai (Hybrid 7-Agent MAS — Project v2)** nhằm khắc phục triệt để các hạn chế đó:
+Các mô hình học máy "hộp đen" đơn lẻ thường chỉ trả về một con số xác suất dự đoán mà thiếu căn cứ y khoa đối chiếu, không phát hiện được mâu thuẫn với ngưỡng lâm sàng chuẩn và dễ gây rủi ro âm tính giả. Dự án `diabetes_mas_final` triển khai kiến trúc **Hệ Đa Tác Tử Lai (Hybrid 7-Agent MAS)** nhằm khắc phục triệt để các hạn chế đó:
 
 - **Chống rò rỉ dữ liệu & Kiểm định sinh học (`features.py`):** Ánh xạ chính xác **8 đặc trưng thực tế** (`Pregnancies`, `Glucose`, `BloodPressure`, `SkinThickness`, `Insulin`, `BMI`, `DiabetesPedigreeFunction`, `Age`), loại bỏ triệt để nhãn/cột rò rỉ (`Outcome`, `diabetes_stage`, `diabetes_risk_score`, ...) và chuyển giá trị `0` bất hợp lý thành `NaN` để điền khuyết trung vị trong `Pipeline`.
 - **Học sâu hiệu chỉnh xác suất & Counterfactual XAI (`train_model.py`, `PredictionDLAgent`):** Sử dụng `MLPClassifier(64, 32, 16)` có `early_stopping=True`, hiệu chỉnh xác suất `Isotonic` (`cv=3`), tối ưu ngưỡng quyết định theo 5-fold OOF CV (`optimal_threshold = 0.33`), tính đóng góp biên từng chỉ số và **Gợi ý Phản thực tối thiểu (Minimal Counterfactual)** trên các biến khả thi (`Glucose`, `BMI`, `BloodPressure` — bảo toàn `Age`, `Pregnancies`, `DPF`).
@@ -62,7 +62,7 @@ diabetes_mas_final/
 │   ├── model_meta.json                # Ngưỡng tối ưu (0.33), test_metrics, medians & Permutation Importance
 │   ├── ablation_results.json          # Kết quả 3 thực nghiệm Ablation Study + Calibration/Threshold curves
 │   ├── mas_benchmark.json             # Benchmark 50 ca bệnh (Neo4j AuraDB Live vs Local Fallback)
-│   └── q_table.json                   # Q-table huấn luyện 2,000 episodes
+│   └── q_table.json                   # Q-table 27 trạng thái x 5 hành động (5,000 episodes)
 ├── templates/
 │   └── index.html                     # Giao diện Web Flask (vis-network, Chart.js, Outage Switch, In PDF A4)
 ├── tests/
@@ -160,7 +160,7 @@ python app.py
 - **Ablation 3 (Mở rộng Song ngữ `kb/synonyms_vi_en.json` trên 10 câu hỏi lâm sàng):** Tăng Cosine trung bình trên tài liệu ADA/WHO tiếng Anh (`S2`, `S3`) gấp **18.6 lần** (`0.0091` $\rightarrow$ **`0.1696`**), nâng độ phủ truy xuất EN lên **`10/10`** câu hỏi (`1/30` $\rightarrow$ **`20/30`** passages).
 - **Ablation 4 (TF-IDF thuần vs Hybrid BM25 + TF-IDF + RRF trên 10 câu hỏi triệu chứng đời thường tiếng Việt):** Nâng `Avg BM25` từ `6.2144` $\rightarrow$ **`17.6871`** (`Avg RRF = 0.032222`), tăng số đoạn tài liệu EN `S2`/`S3` truy xuất được từ **`1/30` (1/10 câu)** lên **`24/30` (10/10 câu)**.
 
-### C. Benchmark Hệ thống 7 Agents trên 50 ca bệnh thực tế (`models/mas_benchmark.json` — v3.5)
+### C. Benchmark Hệ thống 7 Agents trên 50 ca bệnh thực tế (`models/mas_benchmark.json`)
 
 | Chỉ số đánh giá (50 mẫu phân tầng từ `diabetes_dataset.csv`) | Neo4j AuraDB Live (`83377747`) | Local Graph Fallback (`NetworkX`) |
 | :--- | :---: | :---: |

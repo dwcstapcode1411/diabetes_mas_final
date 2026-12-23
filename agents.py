@@ -25,7 +25,6 @@ from sklearn.metrics.pairwise import cosine_similarity
 import config
 from features import FEATURE_COLUMNS, FEATURE_SPECS, prepare_patient_dataframe, validate_patient_data
 from intent_guardrail import (
-    INTENT_GENERAL_MEDICAL_QA,
     INTENT_INLINE_METRICS_QUERY,
     INTENT_NAMED_PERSON_NO_METRICS,
     REQUIRED_CLINICAL_METRICS,
