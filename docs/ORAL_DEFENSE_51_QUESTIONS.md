@@ -611,7 +611,7 @@
     - Kết hợp Đồ thị Neo4j 2 lớp + 3 tệp hướng dẫn gốc (`kb/medical_docs/S1_byt_vn.txt`, `S2_ada_care.txt`, `S3_who_guidelines.txt`) + tài liệu phiên PDF/TXT động (`[U1]`–`[U5]`).
     - Mở rộng truy vấn song ngữ Việt–Anh qua `kb/synonyms_vi_en.json` (lâm sàng + triệu chứng đời thường), chấm điểm song song **Okapi BM25 (`k1=1.5, b=0.75`)** và **TF-IDF Cosine**, hợp nhất bằng **RRF ($k=60$)**.
   - **4 lớp phòng thủ chống ảo giác & an toàn lâm sàng:**
-    1. **`AbstentionGuardrail` (`intent_guardrail.py`):** Chặn tuyệt đối suy đoán khi người dùng hỏi về một cá nhân cụ thể không có chỉ số sinh hóa (ví dụ *"Thầy Quế có mắc tiểu đường không?"* → trả `INSUFFICIENT_INFO`, không gọi `PredictionDLAgent`).
+    1. **`AbstentionGuardrail` (`intent_guardrail.py`):** Chặn tuyệt đối suy đoán khi người dùng hỏi về một cá nhân cụ thể không có chỉ số sinh hóa (ví dụ *"Bệnh nhân Nguyễn Văn An có mắc tiểu đường không?"* → trả `INSUFFICIENT_INFO`, không gọi `PredictionDLAgent`).
     2. **Dual-Grounding Generation:** Chế độ mặc định `Template Mode` đạt **0% ảo giác** (`< 2 ms`); chế độ `llm_critic` chỉ truyền dữ kiện đã kiểm chứng và danh sách mã nguồn cho phép vào prompt.
     3. **`CitationCritic` (`agents.py: L1359-L1441`):** Hậu kiểm 3 luật cứng — cấm bịa nguồn ngoài `allowed_sources` (`[S9]`, `[U9]`), cấm kê đơn/liều thuốc cụ thể (`500mg Metformin mỗi ngày`), bắt buộc nhắc bác sĩ duyệt khi `needs_human_review=True`.
     4. **Safe Fallback:** Nếu LLM thiếu key, lỗi mạng hoặc bị `CitationCritic` bác bỏ → tự chuyển tức thì sang `template_fallback`.
@@ -642,7 +642,7 @@
   - Chọn kịch bản 3 ca kinh điển trên giao diện Flask (`http://127.0.0.1:5000` hoặc Render Cloud):
     1. **Ca Nguy cơ Cao (`Glucose=158, BMI=34.5, Age=48`):** Chứng minh xác suất hiệu chuẩn `81.20%`, Minimal Counterfactual XAI, đồ thị `vis-network` tương tác, thống kê Cohort 768 ca, quỹ đạo RL 6 tháng và `Raw Agent Messages (JSON)`.
     2. **Ca Mâu thuẫn DL–Rule (`Glucose=165`, chỉ số khác rất thấp):** Chứng minh DL đoán thấp (`< 35%`) nhưng `RuleBasedAgent` lập tức bật banner đỏ **`needs_human_review = True`** chống âm tính giả.
-    3. **Chuyển mạch sự cố + Guardrail + Batch CSV:** Bật `Simulate Neo4j Outage` (chuyển sang `Local Graph Fallback` không mất bằng chứng), hỏi *"Thầy Quế có mắc tiểu đường không?"* (`INSUFFICIENT_INFO`), và chạy lô mẫu 12 ca CSV (`Batch Clinical Triage`).
+    3. **Chuyển mạch sự cố + Guardrail + Batch CSV:** Bật `Simulate Neo4j Outage` (chuyển sang `Local Graph Fallback` không mất bằng chứng), hỏi câu thiếu chỉ số cá nhân (*"Bệnh nhân Nguyễn Văn An có mắc tiểu đường không?"* → `INSUFFICIENT_INFO`), và chạy lô mẫu 12 ca CSV (`Batch Clinical Triage`).
 
 ---
 

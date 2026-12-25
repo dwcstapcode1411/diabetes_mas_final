@@ -115,7 +115,7 @@ _VI_HONORIFIC_PERSON_RE = re.compile(
     re.IGNORECASE,
 )
 _VI_NAMED_PATIENT_RE = re.compile(
-    r"\bbệnh\s*nhân\s+[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]{1,}"
+    r"\b[Bb]ệnh\s*[Nn]hân\s+[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]{1,}"
 )
 _VI_FIRST_PERSON_RE = re.compile(r"\b(?:tôi|mình|em)\b", re.IGNORECASE)
 _VI_DIAGNOSIS_ASK_RE = re.compile(

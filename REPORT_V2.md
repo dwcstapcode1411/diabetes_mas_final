@@ -242,7 +242,7 @@ Song song đó, `PredictionDLAgent.compute_minimal_counterfactual()` tính toán
 
 ### 6.3. Cổng từ chối suy đoán (`AbstentionGuardrail` — `intent_guardrail.py`) & Giải thích có trích dẫn (`ExplanationAgent`)
 - **`AbstentionGuardrail` (`POST /api/ask`):** Phân loại câu hỏi tự do thành 3 ý định:
-  1. `NAMED_PERSON_NO_METRICS` (ví dụ: *"Thầy Quế có mắc bệnh tiểu đường hay không?"* không kèm chỉ số sinh hóa) $\rightarrow$ **chặn tuyệt đối `PredictionDLAgent`**, trả về `status = "INSUFFICIENT_INFO"`, chỉ gọi `KGRAGAgent` để liệt kê tiêu chuẩn xét nghiệm cần bổ sung (`Glucose`, `HbA1c`, `BMI`, `BloodPressure`, `Age`) kèm `[S1]`/`[S2]`.
+  1. `NAMED_PERSON_NO_METRICS` (ví dụ: *"Bệnh nhân Nguyễn Văn An có mắc bệnh tiểu đường hay không?"* không kèm chỉ số sinh hóa) $\rightarrow$ **chặn tuyệt đối `PredictionDLAgent`**, trả về `status = "INSUFFICIENT_INFO"`, chỉ gọi `KGRAGAgent` để liệt kê tiêu chuẩn xét nghiệm cần bổ sung (`Glucose`, `HbA1c`, `BMI`, `BloodPressure`, `Age`) kèm `[S1]`/`[S2]`.
   2. `INLINE_METRICS_QUERY` ($\ge 2$ chỉ số nêu trực tiếp trong câu) $\rightarrow$ bóc tách chỉ số, ghi chú các trường điền trung vị chuẩn và chạy qua pipeline đa tác tử.
   3. `GENERAL_MEDICAL_QA` $\rightarrow$ định tuyến trực tiếp qua `KGRAGAgent` bám nguồn `[S1]`–`[S3]`.
 - **`ExplanationAgent` (Chế độ kép `Template` ↔ `LLM + CitationCritic`):**

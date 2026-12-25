@@ -1005,7 +1005,7 @@ LIMIT 15;</code></pre></div>
 <li><strong><code>AbstentionGuardrail</code> (<code>POST /api/ask</code>):</strong> Phân loại câu hỏi tự do thành 3 ý định:</li>
 </ul>
 <ol>
-<li><code>NAMED_PERSON_NO_METRICS</code> (ví dụ: <em>&quot;Thầy Quế có mắc bệnh tiểu đường hay không?&quot;</em> không kèm chỉ số sinh hóa) <span class="math-inline">→</span> <strong>chặn tuyệt đối <code>PredictionDLAgent</code></strong>, trả về <code>status = &quot;INSUFFICIENT_INFO&quot;</code>, chỉ gọi <code>KGRAGAgent</code> để liệt kê tiêu chuẩn xét nghiệm cần bổ sung (<code>Glucose</code>, <code>HbA1c</code>, <code>BMI</code>, <code>BloodPressure</code>, <code>Age</code>) kèm <code>[S1]</code>/<code>[S2]</code>.</li>
+<li><code>NAMED_PERSON_NO_METRICS</code> (ví dụ: <em>&quot;Bệnh nhân Nguyễn Văn An có mắc bệnh tiểu đường hay không?&quot;</em> không kèm chỉ số sinh hóa) <span class="math-inline">→</span> <strong>chặn tuyệt đối <code>PredictionDLAgent</code></strong>, trả về <code>status = &quot;INSUFFICIENT_INFO&quot;</code>, chỉ gọi <code>KGRAGAgent</code> để liệt kê tiêu chuẩn xét nghiệm cần bổ sung (<code>Glucose</code>, <code>HbA1c</code>, <code>BMI</code>, <code>BloodPressure</code>, <code>Age</code>) kèm <code>[S1]</code>/<code>[S2]</code>.</li>
 <li><code>INLINE_METRICS_QUERY</code> (<span class="math-inline">≥ 2</span> chỉ số nêu trực tiếp trong câu) <span class="math-inline">→</span> bóc tách chỉ số, ghi chú các trường điền trung vị chuẩn và chạy qua pipeline đa tác tử.</li>
 <li><code>GENERAL_MEDICAL_QA</code> <span class="math-inline">→</span> định tuyến trực tiếp qua <code>KGRAGAgent</code> bám nguồn <code>[S1]</code>–<code>[S3]</code>.</li>
 </ol>

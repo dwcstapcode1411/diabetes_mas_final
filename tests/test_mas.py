@@ -628,7 +628,7 @@ def test_abstention_guardrail_named_person(tmp_path) -> None:
     try:
         resp = client.post(
             "/api/ask",
-            json={"question": "Thầy Quế có mắc bệnh tiểu đường hay không?"},
+            json={"question": "Bệnh nhân Nguyễn Văn An có mắc bệnh tiểu đường hay không?"},
         )
         assert resp.status_code == 200
         data = resp.get_json()

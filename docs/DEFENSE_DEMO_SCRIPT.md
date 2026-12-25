@@ -55,7 +55,7 @@ python app.py
 
 ### Bước 4: Hỏi đáp Tự do — Demo `AbstentionGuardrail` & Hybrid BM25 + RRF (~1 phút)
 - **Thao tác (tại khối `🛡️ Hỏi đáp Lâm sàng & Demo AbstentionGuardrail`):**
-  1. Bấm nút **`🛡️ Test Thiếu dữ liệu ('Thầy Quế có mắc tiểu đường không?')`**.
+  1. Bấm nút **`🛡️ Test Thiếu dữ liệu ('Bệnh nhân Nguyễn Văn An có mắc tiểu đường không?')`**.
   2. Gõ hoặc thử câu hỏi triệu chứng đời thường: **`khát nước đi tiểu nhiều tê bì chân tay mờ mắt là dấu hiệu gì?`** → bấm **`Gửi câu hỏi`**.
 - **Lời thoại chốt điểm:**
   - *Với câu hỏi cá nhân thiếu dữ liệu:* *"Hệ thống kích hoạt **`AbstentionGuardrail`**, trả trạng thái vàng **`INSUFFICIENT_INFO`**, **chặn tuyệt đối không gọi `PredictionDLAgent`** (thể hiện rõ trong dòng `Trace`), chỉ gọi `KGRAGAgent` liệt kê 5 chỉ số xét nghiệm tối thiểu cần cung cấp kèm `[S1]/[S2]`."*
